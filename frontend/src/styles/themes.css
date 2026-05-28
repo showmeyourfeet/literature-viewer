@@ -1,0 +1,122 @@
+/* =============================================================
+   Theme palettes. Each theme sets a complete variable set.
+   Variables are stored as space-separated RGB triples so they
+   work with Tailwind's `rgb(var(--x) / <alpha>)` syntax.
+
+   Semantic mapping of the ink scale:
+     ink-50   app background (lightest in light themes, darkest in dark)
+     ink-100  subtle hover / secondary surface
+     ink-200  border
+     ink-300  stronger border / disabled
+     ink-400  faint text (placeholders, captions)
+     ink-500  muted text
+     ink-600  secondary text
+     ink-700  strong text / hovered text
+     ink-800  primary body text
+     ink-900  max contrast text
+   In dark themes the scale is flipped: ink-50 = darkest surface,
+   ink-900 = lightest text. The semantics stay the same.
+============================================================= */
+
+:root,
+.theme-paper {
+  --paper: 253 253 251;
+  --ink-50: 247 247 245;
+  --ink-100: 238 238 236;
+  --ink-200: 220 220 216;
+  --ink-300: 189 189 183;
+  --ink-400: 142 142 136;
+  --ink-500: 100 100 96;
+  --ink-600: 72 72 74;
+  --ink-700: 47 47 49;
+  --ink-800: 29 29 31;
+  --ink-900: 15 15 16;
+  --accent: 58 92 204;
+  --accent-600: 42 71 173;
+  color-scheme: light;
+}
+
+.theme-solar-light {
+  --paper: 253 246 227;          /* base3  */
+  --ink-50: 247 240 213;
+  --ink-100: 238 232 213;        /* base2  */
+  --ink-200: 223 215 188;
+  --ink-300: 192 183 158;
+  --ink-400: 147 161 161;        /* base1  */
+  --ink-500: 131 148 150;        /* base0  */
+  --ink-600: 101 123 131;        /* base00 */
+  --ink-700: 88 110 117;         /* base01 */
+  --ink-800: 7 54 66;            /* base02 */
+  --ink-900: 0 43 54;            /* base03 */
+  --accent: 38 139 210;          /* blue   */
+  --accent-600: 29 113 174;
+  color-scheme: light;
+}
+
+.theme-sepia {
+  --paper: 242 230 207;
+  --ink-50: 235 222 198;
+  --ink-100: 225 211 184;
+  --ink-200: 207 191 158;
+  --ink-300: 178 161 124;
+  --ink-400: 140 119 86;
+  --ink-500: 113 92 65;
+  --ink-600: 91 71 49;
+  --ink-700: 70 53 36;
+  --ink-800: 55 41 27;
+  --ink-900: 41 30 19;
+  --accent: 158 91 35;
+  --accent-600: 130 70 22;
+  color-scheme: light;
+}
+
+.theme-solar-dark {
+  --paper: 7 54 66;              /* base02 - panel */
+  --ink-50: 0 43 54;             /* base03 - app   */
+  --ink-100: 12 60 73;
+  --ink-200: 29 79 92;
+  --ink-300: 45 99 113;
+  --ink-400: 101 123 131;        /* base00 */
+  --ink-500: 131 148 150;        /* base0  */
+  --ink-600: 147 161 161;        /* base1  */
+  --ink-700: 196 196 178;
+  --ink-800: 238 232 213;        /* base2  */
+  --ink-900: 253 246 227;        /* base3  */
+  --accent: 38 139 210;
+  --accent-600: 79 173 224;
+  color-scheme: dark;
+}
+
+.theme-slate {
+  --paper: 24 25 27;
+  --ink-50: 12 13 14;
+  --ink-100: 30 31 33;
+  --ink-200: 45 48 51;
+  --ink-300: 68 72 76;
+  --ink-400: 113 117 122;
+  --ink-500: 150 154 159;
+  --ink-600: 186 188 191;
+  --ink-700: 214 216 219;
+  --ink-800: 236 238 240;
+  --ink-900: 250 251 252;
+  --accent: 129 140 248;
+  --accent-600: 165 180 252;
+  color-scheme: dark;
+}
+
+.theme-nord {
+  --paper: 46 52 64;             /* nord1 */
+  --ink-50: 36 41 51;
+  --ink-100: 59 66 82;           /* nord1.5 */
+  --ink-200: 67 76 94;           /* nord2  */
+  --ink-300: 76 86 106;          /* nord3  */
+  --ink-400: 136 145 166;
+  --ink-500: 167 175 195;
+  --ink-600: 216 222 233;        /* nord4  */
+  --ink-700: 229 233 240;        /* nord5  */
+  --ink-800: 236 239 244;        /* nord6  */
+  --ink-900: 246 248 251;
+  --accent: 136 192 208;         /* nord frost */
+  --accent-600: 159 209 222;
+  color-scheme: dark;
+}

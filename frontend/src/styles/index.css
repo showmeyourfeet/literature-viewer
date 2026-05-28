@@ -1,0 +1,227 @@
+@import 'allotment/dist/style.css';
+@import 'katex/dist/katex.min.css';
+@import './themes.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --sash-size: 4px;
+  --sash-hover-size: 4px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-ink-50 text-ink-800 antialiased font-sans;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+/* Allotment overrides */
+.sash-module_sash__K-9lB {
+  background: transparent !important;
+}
+.sash-module_sash__K-9lB.sash-module_active__GLDdr,
+.sash-module_sash__K-9lB:hover {
+  background: rgb(var(--accent) / 0.18) !important;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--ink-400) / 0.4);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--ink-500) / 0.6);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+}
+
+/* Selection */
+::selection {
+  background: rgb(var(--accent) / 0.28);
+  color: inherit;
+}
+
+/* KaTeX inherits ink colour */
+.katex {
+  color: rgb(var(--ink-800));
+}
+
+/* Markdown body */
+.markdown-body {
+  @apply text-[15px] leading-7 text-ink-800;
+}
+.markdown-body p {
+  @apply my-2;
+}
+.markdown-body h1 {
+  @apply text-xl font-semibold mt-4 mb-2 text-ink-900;
+}
+.markdown-body h2 {
+  @apply text-lg font-semibold mt-4 mb-2 text-ink-900;
+}
+.markdown-body h3 {
+  @apply text-base font-semibold mt-3 mb-1 text-ink-900;
+}
+.markdown-body ul {
+  @apply list-disc pl-5 my-2;
+}
+.markdown-body ol {
+  @apply list-decimal pl-5 my-2;
+}
+.markdown-body li {
+  @apply my-1;
+}
+.markdown-body code:not(pre code) {
+  @apply px-1.5 py-0.5 rounded font-mono text-[0.88em];
+  background: rgb(var(--ink-100));
+  color: rgb(var(--ink-900));
+}
+.markdown-body pre {
+  @apply my-3 rounded-lg p-3 overflow-x-auto text-[13px] leading-6;
+  background: rgb(var(--ink-900));
+  color: rgb(var(--paper));
+}
+.markdown-body pre code {
+  @apply font-mono;
+}
+.markdown-body blockquote {
+  @apply border-l-2 pl-3 italic my-2;
+  border-color: rgb(var(--ink-300));
+  color: rgb(var(--ink-500));
+}
+.markdown-body table {
+  @apply my-3 border-collapse text-[14px];
+}
+.markdown-body th,
+.markdown-body td {
+  @apply px-3 py-1.5;
+  border: 1px solid rgb(var(--ink-200));
+}
+.markdown-body a {
+  color: rgb(var(--accent));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Paper page mock */
+.paper-page {
+  font-family: 'Source Serif 4', Georgia, serif;
+}
+
+/* ---- Paper markdown reader (MarkdownView) ---- */
+/* 比 chat 用的 .markdown-body 更"读论文"：宽度更大、字号更舒服、表格能横滚、
+   公式块允许溢出。复用 .markdown-body 的代码块 / blockquote 风格。 */
+.paper-md {
+  font-family: 'Source Serif 4', 'Noto Serif SC', Georgia, serif;
+  @apply text-[16px] leading-[1.75] text-ink-800;
+}
+.paper-md p {
+  @apply my-3;
+}
+.paper-md h1 {
+  @apply text-[26px] font-bold mt-8 mb-4 text-ink-900 tracking-tight;
+}
+.paper-md h2 {
+  @apply text-[22px] font-bold mt-7 mb-3 text-ink-900 tracking-tight;
+}
+.paper-md h3 {
+  @apply text-[18px] font-semibold mt-5 mb-2 text-ink-900;
+}
+.paper-md h4 {
+  @apply text-[16px] font-semibold mt-4 mb-2 text-ink-900;
+}
+.paper-md h1 + p,
+.paper-md h2 + p,
+.paper-md h3 + p,
+.paper-md h4 + p {
+  @apply mt-2;
+}
+.paper-md ul {
+  @apply list-disc pl-6 my-3 space-y-1;
+}
+.paper-md ol {
+  @apply list-decimal pl-6 my-3 space-y-1;
+}
+.paper-md li > ul,
+.paper-md li > ol {
+  @apply my-1;
+}
+.paper-md blockquote {
+  @apply border-l-2 pl-4 my-3 italic;
+  border-color: rgb(var(--accent));
+  color: rgb(var(--ink-600));
+}
+.paper-md a {
+  color: rgb(var(--accent));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.paper-md hr {
+  @apply my-6 border-t;
+  border-color: rgb(var(--ink-200));
+}
+.paper-md figure {
+  @apply my-4 flex flex-col items-center;
+}
+.paper-md figcaption {
+  @apply mt-2 text-[13px] text-ink-500;
+}
+.paper-md img {
+  @apply max-w-full rounded-md ring-1 ring-ink-100;
+}
+
+/* Tables: 论文里 MinerU 经常给原生 <table>，让它能横向滚 + 斑马纹 */
+.paper-md table {
+  @apply my-4 w-full border-collapse text-[14px];
+  display: block;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.paper-md table thead {
+  background: rgb(var(--ink-100));
+}
+.paper-md th,
+.paper-md td {
+  @apply px-3 py-2 text-left;
+  border: 1px solid rgb(var(--ink-200));
+  white-space: normal;
+}
+.paper-md th {
+  @apply font-semibold text-ink-900;
+}
+.paper-md tbody tr:nth-child(even) td {
+  background: rgb(var(--ink-50));
+}
+
+/* Code (inline + block)：与 chat 同源样式 */
+.paper-md code:not(pre code) {
+  @apply px-1.5 py-0.5 rounded font-mono text-[0.88em];
+  background: rgb(var(--ink-100));
+  color: rgb(var(--ink-900));
+}
+
+/* KaTeX 块级公式（``$$...$$``）允许横向滚动 */
+.paper-md .katex-display {
+  @apply my-4 overflow-x-auto overflow-y-hidden;
+}
+.paper-md .katex-display > .katex {
+  white-space: nowrap;
+}
+
+/* 章节锚点：滚动跳转时给一点呼吸 */
+.paper-md :is(h1, h2, h3, h4, h5, h6) {
+  scroll-margin-top: 16px;
+}

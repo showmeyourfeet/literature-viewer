@@ -1,0 +1,63 @@
+import { AlertTriangle, FileText, Highlighter, Layers, Slash } from 'lucide-react';
+import { useChatStore } from '@/stores/useChatStore';
+import { cn } from '@/lib/cn';
+import type { ContextMode } from '@/types';
+
+const FULL_WARNING = '全文模式：token 超限会自动截断为当前页 ±2 页';
+
+const OPTIONS: Array<{
+  id: ContextMode;
+  label: string;
+  icon: React.ReactNode;
+  hint: string;
+  warning?: string;
+}> = [
+  { id: 'page', label: '当前页', icon: <FileText size={13} />, hint: '只用当前可视页面作为上下文' },
+  { id: 'selection', label: '选中', icon: <Highlighter size={13} />, hint: '只用最近选中的文本' },
+  {
+    id: 'full',
+    label: '全文',
+    icon: <Layers size={13} />,
+    hint: '把整篇论文作为上下文（v2 走 RAG）',
+    warning: FULL_WARNING,
+  },
+  { id: 'none', label: '无', icon: <Slash size={13} />, hint: '不附加任何论文内容' },
+];
+
+export function ContextToggle() {
+  const contextMode = useChatStore((s) => s.contextMode);
+  const setContextMode = useChatStore((s) => s.setContextMode);
+  const selection = useChatStore((s) => s.selection);
+
+  return (
+    <div className="flex items-center gap-1 rounded-lg border border-ink-100 bg-paper p-0.5">
+      {OPTIONS.map((o) => {
+        const disabled = o.id === 'selection' && !selection;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            disabled={disabled}
+            onClick={() => setContextMode(o.id)}
+            title={o.hint}
+            className={cn(
+              'flex h-7 items-center gap-1 rounded-md px-2 text-xs transition',
+              contextMode === o.id
+                ? 'bg-accent text-paper shadow-sm'
+                : 'text-ink-600 hover:bg-ink-100',
+              disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent',
+            )}
+          >
+            {o.icon}
+            {o.label}
+            {o.warning && (
+              <span title={o.warning} aria-label={o.warning} className="inline-flex">
+                <AlertTriangle size={12} className="text-amber-500" />
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

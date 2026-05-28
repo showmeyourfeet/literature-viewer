@@ -1,0 +1,53 @@
+export type Orientation = 'horizontal' | 'vertical';
+
+export type ContextMode = 'page' | 'selection' | 'full' | 'none';
+
+export interface DocumentMeta {
+  id: string;
+  name: string;
+  title?: string;
+  authors?: string;
+  pages: number;
+  sizeBytes: number;
+  createdAt: string;
+  lastPage?: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+  createdAt: number;
+  contextMode?: ContextMode;
+  pageRef?: number;
+  selectionRef?: string;
+  status?: 'pending' | 'streaming' | 'done' | 'error';
+}
+
+/**
+ * 同一篇文档下的一条独立对话。
+ *
+ * 设计目的：让用户在不污染上下文的情况下问几条不同方向的问题——比如
+ * 一个 tab 问 method、另一个 tab 问 limitations、再另一个 tab 让 AI 翻译
+ * abstract，互相不会基于对方的历史揣测意图。
+ */
+export interface ChatThread {
+  id: string;
+  /** 默认 "新对话"；首条 user message 发出后会自动派生为前 24 字 */
+  title: string;
+  messages: ChatMessage[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface LlmProfile {
+  id: string;
+  name: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  temperature: number;
+  maxTokens?: number | null;
+  extraHeaders?: Record<string, string>;
+}
+

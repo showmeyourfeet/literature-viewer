@@ -1,0 +1,42 @@
+# 后端项目元数据 + 工具链配置。
+# 依赖以 [project.dependencies] 为单一来源；requirements.txt 是它的镜像，
+# 可由 `uv pip compile pyproject.toml -o requirements.txt` 重新生成。
+[project]
+name = "literature-viewer-backend"
+version = "0.0.1"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pymupdf>=1.24",
+    "openai>=1.30",
+    "pydantic>=2",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+# Dev 依赖：lint + test。运行 `uv sync` 时自动安装。
+[dependency-groups]
+dev = [
+    "ruff>=0.6",
+    "black>=24.8",
+]
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP"]
+ignore = []
