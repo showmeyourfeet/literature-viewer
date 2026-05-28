@@ -2,18 +2,21 @@
  * 论文 Markdown 视图：MinerU 转出的 ``paper.md`` 直接渲染为论文阅读页面。
  *
  * 关键决策：
- * - ``rehype-raw`` 透传 HTML：MinerU 给的表格往往是原生 ``<table><tr><td>...``，
- *   只有 raw 才能让它正确解析。配合 ``rehype-sanitize`` 安全地丢弃脚本。
+ * - ``rehype-raw`` 透传 HTML：MinerU 的表格往往是原生 ``<table><tr><td>...``，
+ *   只有 raw 才能让它正确解析。
  * - ``rehype-slug`` 给所有 heading 加上稳定 id（GitHub 风格 slug），与
- *   ``markdownToc.ts`` 的解析端同源；点击 TOC 直接 ``getElementById`` 命中。
+ *   ``markdownToc.ts`` 同源，TOC 跳转直接 ``getElementById`` 命中。
  * - ``mermaid`` 代码块单独识别 ``language-mermaid`` 并交给 ``MermaidBlock`` 渲染。
- * - 图片：MinerU markdown 里写 ``images/<hash>.jpg``，我们改写为 ``/api/.../images/<hash>.jpg``
+ * - 图片：MinerU markdown 里写 ``images/<hash>.jpg``，改写为 ``/api/.../images/...``
  *   的绝对 URL，由后端的图片端点提供。
  *
- * 排版样式集中在 ``index.css`` 的 ``.paper-md`` 规则里（serif、宽度、表格横滚等）。
+ * 公式 / 表格 / 图片块 hover 时浮出「跳到源码」按钮（图片还多一个「复制本机路径」），
+ * 由 ``JumpableBlock`` + ``BlockQueue``（按文档顺序 FIFO 配对扫描结果）实现。
+ *
+ * 排版样式集中在 ``index.css`` 的 ``.paper-md`` 规则里。
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -24,6 +27,8 @@ import { Highlight, themes as prismThemes } from 'prism-react-renderer';
 import { Check, Copy, ImageOff } from 'lucide-react';
 import { useDocumentStore } from '@/stores/useDocumentStore';
 import { getMarkdown, getMarkdownImageUrl, ApiError } from '@/lib/api';
+import { buildBlockIndex, normalizeMath, type BlockIndex, type BlockLocation } from '@/lib/markdownBlocks';
+import { JumpableBlock } from './JumpableBlock';
 import { MermaidBlock } from './MermaidBlock';
 
 export function MarkdownView() {
@@ -64,11 +69,12 @@ export function MarkdownView() {
     };
   }, [docId]);
 
+  // 每次 content 变化重建 BlockIndex；render 时按内容指纹查表，不依赖顺序。
+  const blockIndex = useMemo(() => buildBlockIndex(content ?? ''), [content]);
+
   if (!docId) {
     return (
-      <div className="grid h-full place-items-center text-sm text-ink-500">
-        尚未选择 PDF
-      </div>
+      <div className="grid h-full place-items-center text-sm text-ink-500">尚未选择 PDF</div>
     );
   }
   if (loading) {
@@ -85,7 +91,7 @@ export function MarkdownView() {
   if (!content) return null;
 
   return (
-    <article className="paper-md mx-auto max-w-[820px] px-2 py-6">
+    <article className="paper-md mx-auto max-w-[820px] px-2">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         // 顺序很重要：rehype-raw 先把内嵌 HTML 解析进 hast，rehype-slug 再给 heading
@@ -109,12 +115,50 @@ export function MarkdownView() {
             }
             return <CodeBlock code={code} lang={lang} />;
           },
-          // 把 markdown 里的相对路径图片改写到后端图片端点。
-          // 失败时切到一个固定尺寸的占位元素，避免反复 reflow 造成视觉抖动。
+          // 表格：从渲染好的 hast children 里抠出表头单元格指纹查表。
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          table({ children, ...rest }: any) {
+            const block = useTableBlock(children, blockIndex);
+            return (
+              <JumpableBlock block={block}>
+                <table {...rest}>{children}</table>
+              </JumpableBlock>
+            );
+          },
+          // 块级公式：rehype-katex 渲染后输出 ``<span class="katex-display">``
+          // 包裹整块。从子节点的 ``annotation`` 里抠出 LaTeX 源，按内容指纹查表。
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          span({ className, children, ...rest }: any) {
+            const isDisplayMath =
+              typeof className === 'string' &&
+              (/\bkatex-display\b/.test(className) || /\bmath-display\b/.test(className));
+            if (!isDisplayMath) {
+              return (
+                <span className={className} {...rest}>
+                  {children}
+                </span>
+              );
+            }
+            const block = useMathBlock(children, blockIndex);
+            return (
+              <JumpableBlock block={block}>
+                <span className={className} {...rest}>
+                  {children}
+                </span>
+              </JumpableBlock>
+            );
+          },
+          // 图片：用 SafeImg 容错 + JumpableBlock 包 hover 浮窗（按 basename 查表）。
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           img({ src, alt, ...rest }: any) {
             const resolved = resolveImageSrc(docId, src);
-            return <SafeImg src={resolved ?? src} alt={alt ?? ''} {...rest} />;
+            const filename = extractImgBasename(src);
+            const block = filename ? blockIndex.image.get(filename) : undefined;
+            return (
+              <JumpableBlock block={block} docId={docId ?? undefined}>
+                <SafeImg src={resolved ?? src} alt={alt ?? ''} {...rest} />
+              </JumpableBlock>
+            );
           },
         }}
       >
@@ -122,6 +166,123 @@ export function MarkdownView() {
       </ReactMarkdown>
     </article>
   );
+}
+
+/**
+ * 从 ReactMarkdown 给到的 children（rehype-katex 渲染后的 hast 节点）
+ * 抠出 LaTeX 源文本，按内容指纹查 BlockIndex.math。
+ *
+ * KaTeX 的输出里有一层 ``<annotation encoding="application/x-tex">原 LaTeX</annotation>``
+ * 用于 MathML 的语义注释，刚好就是我们要的源文本。
+ */
+function useMathBlock(children: unknown, idx: BlockIndex): BlockLocation | undefined {
+  const tex = extractAnnotation(children);
+  if (!tex) return undefined;
+  return idx.math.get(normalizeMath(tex));
+}
+
+/**
+ * 从渲染后的 ``<table>`` children 抠出表头单元格 + 数据行数，反查 BlockIndex.table。
+ *
+ * markdown 表格走 GFM remark 插件，children 是 ``<thead><tr><th>...`` / ``<tbody><tr><td>...``；
+ * HTML 表格走 rehype-raw，children 是 ``<tr><td>...``（没 thead/tbody 包装）也兼容。
+ */
+function useTableBlock(children: unknown, idx: BlockIndex): BlockLocation | undefined {
+  const fp = extractTableFingerprint(children);
+  if (!fp) return undefined;
+  return idx.table.get(fp);
+}
+
+/** 递归查找 ``<annotation>`` 节点的 children 文本。 */
+function extractAnnotation(node: unknown): string | null {
+  if (!node) return null;
+  if (Array.isArray(node)) {
+    for (const c of node) {
+      const s = extractAnnotation(c);
+      if (s) return s;
+    }
+    return null;
+  }
+  if (typeof node !== 'object') return null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const n = node as any;
+  if (n.type === 'annotation' || n.props?.['data-annotation'] === 'true') {
+    // 不太可能命中，留作扩展
+  }
+  // React element：检查 tag === 'annotation'
+  if (n.type === 'annotation' || n.type?.displayName === 'annotation') {
+    return collectText(n.props?.children);
+  }
+  if (n.props?.children) {
+    return extractAnnotation(n.props.children);
+  }
+  return null;
+}
+
+/** 收集 React children 里的纯文本。 */
+function collectText(node: unknown): string {
+  if (node == null) return '';
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(collectText).join('');
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const n = node as any;
+  if (n?.props?.children) return collectText(n.props.children);
+  return '';
+}
+
+/** 表头第一个数据行 + 数据行数。 */
+function extractTableFingerprint(children: unknown): string | null {
+  // 把所有 <th> 和 <td> 找出来，第一行作为表头
+  const cells = findAllByTag(children, ['th']).map(collectText).map(squash).filter(Boolean);
+  const dataRows = findAllByTag(children, ['tr']).length;
+  if (cells.length === 0) {
+    // 没有 <th>，把第一个 <tr> 当 header
+    const allRows = findAllByTag(children, ['tr']);
+    if (allRows.length === 0) return null;
+    const headerCells = findAllByTag(allRows[0], ['td'])
+      .map(collectText)
+      .map(squash)
+      .filter(Boolean);
+    if (headerCells.length === 0) return null;
+    return `${headerCells.slice(0, 8).join('|')}::${(dataRows - 1) | 0}`;
+  }
+  // 有 <th>：去掉 header 行后剩下的 tr 数量近似为数据行数。
+  // 注意 GFM 表的 thead/tbody 拆分；用 tr 总数 - 1 估计。
+  return `${cells.slice(0, 8).join('|')}::${(dataRows - 1) | 0}`;
+}
+
+function squash(s: string): string {
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+/** 在 React children 里递归找指定 tag 名的元素，按文档顺序返回。 */
+function findAllByTag(node: unknown, tags: string[]): unknown[] {
+  const out: unknown[] = [];
+  function walk(n: unknown): void {
+    if (!n) return;
+    if (Array.isArray(n)) {
+      n.forEach(walk);
+      return;
+    }
+    if (typeof n !== 'object') return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const el = n as any;
+    if (typeof el.type === 'string' && tags.includes(el.type)) {
+      out.push(el);
+    }
+    if (el.props?.children) walk(el.props.children);
+  }
+  walk(node);
+  return out;
+}
+
+function extractImgBasename(src: unknown): string | undefined {
+  if (typeof src !== 'string' || !src) return undefined;
+  if (/^https?:\/\//i.test(src) || src.startsWith('data:')) return undefined;
+  const cleaned = src.replace(/^\.?\//, '');
+  const lastSlash = cleaned.lastIndexOf('/');
+  return lastSlash >= 0 ? cleaned.slice(lastSlash + 1) : cleaned;
 }
 
 /**
@@ -139,6 +300,7 @@ function stripMineruFlowcharts(md: string): string {
     '',
   );
 }
+
 function resolveImageSrc(docId: string | null, src: unknown): string | undefined {
   if (!docId || typeof src !== 'string' || !src) return undefined;
   if (/^https?:\/\//i.test(src) || src.startsWith('data:')) return src;
@@ -171,15 +333,7 @@ function SafeImg({
       </span>
     );
   }
-  return (
-    <img
-      src={src}
-      alt={alt}
-      loading="lazy"
-      onError={() => setFailed(true)}
-      {...rest}
-    />
-  );
+  return <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} {...rest} />;
 }
 
 function CodeBlock({ code, lang }: { code: string; lang?: string }) {

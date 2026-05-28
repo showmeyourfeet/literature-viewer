@@ -134,3 +134,25 @@ def get_markdown_image(doc_id: str, filename: str) -> FileResponse:
 
     # FileResponse 会自动按扩展名设置 Content-Type；浏览器直接 <img src> 引用。
     return FileResponse(target)
+
+
+@router.get("/images/{filename}/path")
+def get_markdown_image_path(doc_id: str, filename: str) -> dict:
+    """返回图片在本机的绝对路径。
+
+    用途：用户想把图片路径丢给本地的多模态 AI（例如 Claude Code / Cursor）让它
+    打开图片做分析。这是个本机工具，仅监听 127.0.0.1，不存在路径泄漏到公网的风险。
+    """
+    try:
+        doc_dir = storage.doc_dir(doc_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+    if "/" in filename or "\\" in filename or filename.startswith(".."):
+        raise HTTPException(status_code=400, detail="invalid filename")
+
+    target = doc_dir / "images" / filename
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="image not found")
+
+    return {"path": str(target.resolve())}

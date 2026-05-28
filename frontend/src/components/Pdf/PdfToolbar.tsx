@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Code,
   Download,
   FileText,
   FileType,
@@ -102,6 +103,13 @@ export function PdfToolbar() {
           onClick={() => setViewMode('markdown')}
           icon={<FileText size={13} />}
           label="Markdown"
+        />
+        <ViewModeBtn
+          active={viewMode === 'source'}
+          disabled={!hasDoc}
+          onClick={() => setViewMode('source')}
+          icon={<Code size={13} />}
+          label="Source"
         />
       </div>
 

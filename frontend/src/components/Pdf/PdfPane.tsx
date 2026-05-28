@@ -5,13 +5,23 @@ import { PdfViewer } from './PdfViewer';
 import { PdfThumbnails } from './PdfThumbnails';
 import { TocSidebar } from './TocSidebar';
 import { MarkdownView } from './MarkdownView';
+import { SourceMdView } from './SourceMdView';
 import { SelectionPopover } from './SelectionPopover';
 import { useDocumentStore } from '@/stores/useDocumentStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { cn } from '@/lib/cn';
 
+/**
+ * 三个视图（PDF / Markdown / Source）**同时挂载**，用 ``display: none`` 切换。
+ *
+ * 这样切换后再切回去，原视图的 DOM、滚动位置、内部状态全部保留——你之前
+ * 看到的「跳一下源码再回 markdown 要从头翻」就是因为旧实现条件渲染卸载了组件。
+ *
+ * 每个视图有独立的 ``overflow-auto`` 容器，scrollTop 互相独立。SelectionPopover
+ * 只附着在 PDF 容器上（其它两个视图没有 PDF 文本层，不需要划词浮窗）。
+ */
 export function PdfPane() {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const pdfContainerRef = useRef<HTMLDivElement>(null);
   const thumbnailsOpen = useLayoutStore((s) => s.thumbnailsOpen);
   const sidebarTab = useLayoutStore((s) => s.sidebarTab);
   const setSidebarTab = useLayoutStore((s) => s.setSidebarTab);
@@ -21,7 +31,6 @@ export function PdfPane() {
   const isDragging = dragDepth > 0;
 
   function isPdfDrag(e: DragEvent): boolean {
-    // 拖拽过程中 file.type 在某些浏览器为空，items 里会有 kind === 'file'。
     if (!e.dataTransfer) return false;
     return Array.from(e.dataTransfer.items).some((it) => it.kind === 'file');
   }
@@ -89,26 +98,50 @@ export function PdfPane() {
             {sidebarTab === 'thumbnails' ? <PdfThumbnails /> : <TocSidebar />}
           </div>
         )}
-        <div
-          ref={containerRef}
-          onDragEnter={onDragEnter}
-          onDragLeave={onDragLeave}
-          onDragOver={onDragOver}
-          onDrop={onDrop}
-          className={cn(
-            'relative min-w-0 flex-1 overflow-auto px-6 py-6',
-            isDragging && 'outline outline-2 outline-offset-[-8px] outline-accent',
-          )}
-        >
-          {viewMode === 'pdf' ? <PdfViewer /> : <MarkdownView />}
-          <SelectionPopover containerRef={containerRef} />
-          {isDragging && (
-            <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-lg bg-accent/10 backdrop-blur-[1px]">
-              <div className="rounded-xl bg-paper px-4 py-2 text-sm font-medium text-accent shadow-popover">
-                松开以上传 PDF
+        <div className="relative min-w-0 flex-1">
+          {/* PDF 视图：附带划词浮窗 + 拖拽上传。 */}
+          <div
+            ref={pdfContainerRef}
+            onDragEnter={onDragEnter}
+            onDragLeave={onDragLeave}
+            onDragOver={onDragOver}
+            onDrop={onDrop}
+            className={cn(
+              'absolute inset-0 overflow-auto px-6 py-6',
+              viewMode === 'pdf' ? 'block' : 'hidden',
+              isDragging && 'outline outline-2 outline-offset-[-8px] outline-accent',
+            )}
+          >
+            <PdfViewer />
+            <SelectionPopover containerRef={pdfContainerRef} />
+            {isDragging && (
+              <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-lg bg-accent/10 backdrop-blur-[1px]">
+                <div className="rounded-xl bg-paper px-4 py-2 text-sm font-medium text-accent shadow-popover">
+                  松开以上传 PDF
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
+
+          {/* Markdown 渲染视图。 */}
+          <div
+            className={cn(
+              'absolute inset-0 overflow-auto px-6 py-6',
+              viewMode === 'markdown' ? 'block' : 'hidden',
+            )}
+          >
+            <MarkdownView />
+          </div>
+
+          {/* 源码视图。 */}
+          <div
+            className={cn(
+              'absolute inset-0 overflow-auto px-6 py-6',
+              viewMode === 'source' ? 'block' : 'hidden',
+            )}
+          >
+            <SourceMdView />
+          </div>
         </div>
       </div>
     </div>

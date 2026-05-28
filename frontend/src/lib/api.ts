@@ -245,6 +245,14 @@ export function getMarkdownImageUrl(id: string, filename: string): string {
   )}`;
 }
 
+/** GET /documents/{id}/markdown/images/{filename}/path —— 返回图片在本机的绝对路径。 */
+export async function getMarkdownImagePath(id: string, filename: string): Promise<string> {
+  const data = await request<{ path: string }>(
+    `/documents/${encodeURIComponent(id)}/markdown/images/${encodeURIComponent(filename)}/path`,
+  );
+  return data.path;
+}
+
 /**
  * 给 react-pdf 用的 PDF 文件 URL（不走 fetch 包装，调用方直接当作 `file` prop 用）。
  * 在 task 20 的 `<Document file={fileUrl}>` 中使用。
