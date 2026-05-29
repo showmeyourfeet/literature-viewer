@@ -337,6 +337,8 @@ export const useChatStore = create<ChatState>()(
             signal: ac.signal,
             onDelta: (chunk) =>
               writeAssistant((m) => ({ ...m, content: m.content + chunk })),
+            onReasoning: (chunk) =>
+              writeAssistant((m) => ({ ...m, reasoning: (m.reasoning ?? '') + chunk })),
             onDone: () => {
               settled = 'done';
               writeAssistant((m) => ({ ...m, status: 'done' }));

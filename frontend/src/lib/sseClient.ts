@@ -45,6 +45,8 @@ export interface QuickActionRequest {
 
 export interface StreamHandlers {
   onDelta: (chunk: string) => void;
+  /** 仅 codex profile 会触发：思考摘要增量。openai profile 永不调用。 */
+  onReasoning?: (chunk: string) => void;
   onDone: (meta: Record<string, unknown>) => void;
   onError: (message: string) => void;
   signal?: AbortSignal;
@@ -59,6 +61,10 @@ interface BackendLlmConfig {
   temperature: number;
   max_tokens: number | null;
   extra_headers: Record<string, string> | null;
+  api_type?: 'openai' | 'codex';
+  reasoning_effort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | null;
+  reasoning_summary?: 'auto' | 'concise' | 'detailed' | 'none' | null;
+  instructions?: string | null;
 }
 
 /** camelCase profile → 后端 snake_case `LlmConfig`（与 `api.ts` 一致）。 */
@@ -70,6 +76,10 @@ function profileToConfig(p: LlmProfile): BackendLlmConfig {
     temperature: p.temperature,
     max_tokens: p.maxTokens ?? null,
     extra_headers: p.extraHeaders ?? null,
+    api_type: p.apiType ?? 'openai',
+    reasoning_effort: p.reasoningEffort ?? null,
+    reasoning_summary: p.reasoningSummary ?? null,
+    instructions: p.instructions ?? null,
   };
 }
 
@@ -171,6 +181,9 @@ async function postAndStream(
       }
       if (event === 'delta') {
         handlers.onDelta(typeof parsed.content === 'string' ? parsed.content : '');
+      } else if (event === 'reasoning') {
+        // codex 路径的思考摘要增量；openai 路径不会收到此事件。
+        handlers.onReasoning?.(typeof parsed.content === 'string' ? parsed.content : '');
       } else if (event === 'done') {
         handlers.onDone(parsed);
       } else if (event === 'error') {

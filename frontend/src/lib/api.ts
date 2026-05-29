@@ -54,6 +54,10 @@ interface BackendLlmConfig {
   temperature: number;
   max_tokens: number | null;
   extra_headers: Record<string, string> | null;
+  api_type?: 'openai' | 'codex';
+  reasoning_effort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | null;
+  reasoning_summary?: 'auto' | 'concise' | 'detailed' | 'none' | null;
+  instructions?: string | null;
 }
 
 interface BackendLlmProfile extends BackendLlmConfig {
@@ -140,6 +144,10 @@ function toBackendLlmConfig(profile: LlmProfile): BackendLlmConfig {
     temperature: profile.temperature,
     max_tokens: profile.maxTokens ?? null,
     extra_headers: profile.extraHeaders ?? null,
+    api_type: profile.apiType ?? 'openai',
+    reasoning_effort: profile.reasoningEffort ?? null,
+    reasoning_summary: profile.reasoningSummary ?? null,
+    instructions: profile.instructions ?? null,
   };
 }
 
@@ -163,6 +171,10 @@ function adaptLlmProfile(profile: BackendLlmProfile): LlmProfile {
     temperature: profile.temperature,
     maxTokens: profile.max_tokens,
     extraHeaders: profile.extra_headers ?? undefined,
+    apiType: profile.api_type ?? 'openai',
+    reasoningEffort: profile.reasoning_effort ?? null,
+    reasoningSummary: profile.reasoning_summary ?? null,
+    instructions: profile.instructions ?? null,
   };
 }
 

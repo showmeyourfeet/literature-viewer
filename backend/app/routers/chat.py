@@ -45,7 +45,13 @@ except ImportError:  # pragma: no cover - 仅在缺包环境下走到
     APIError = Exception  # type: ignore[assignment,misc]
 
 from ..models.schemas import ChatRequest, QuickActionRequest
-from ..services import llm_service, mineru_service, pdf_service, prompt_service
+from ..services import (
+    codex_service,
+    llm_service,
+    mineru_service,
+    pdf_service,
+    prompt_service,
+)
 from ..utils.sse import sse_event
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -67,19 +73,38 @@ async def _stream_messages(
     meta: dict,
     request: Request,
 ) -> AsyncIterator[bytes]:
-    """把已构造好的 messages 喂进 ``stream_chat``，按 SSE 事件序列吐出。
+    """把已构造好的 messages 喂进 LLM 流式接口，按 SSE 事件序列吐出。
 
-    - 每个 delta 前检查 ``is_disconnected``，命中即静默退出（不补 ``done``）。
+    按 ``llm_cfg.api_type`` 分派：
+
+    - ``"openai"``（默认）：调用 :func:`llm_service.stream_chat`，每个增量发
+      ``event: delta``；
+    - ``"codex"``：调用 :func:`codex_service.stream_chat`，按 ``kind`` 分流，
+      ``reasoning`` -> ``event: reasoning``，``output`` -> ``event: delta``。
+
+    两条路径的 ``event: done`` / ``event: error`` 信封完全一致：
+
+    - 每个增量前检查 ``is_disconnected``，命中即静默退出（不补 ``done``）。
     - ``APIError`` 与其它异常一律翻译为 ``event: error``。
     """
     scrub = _make_scrubber(llm_cfg.api_key)
     try:
         disconnected = False
-        for delta in llm_service.stream_chat(llm_cfg, messages):
-            if await request.is_disconnected():
-                disconnected = True
-                break
-            yield sse_event("delta", {"content": delta})
+        if getattr(llm_cfg, "api_type", "openai") == "codex":
+            for kind, text in codex_service.stream_chat(llm_cfg, messages):
+                if await request.is_disconnected():
+                    disconnected = True
+                    break
+                if kind == "reasoning":
+                    yield sse_event("reasoning", {"content": text})
+                else:  # "output"
+                    yield sse_event("delta", {"content": text})
+        else:
+            for delta in llm_service.stream_chat(llm_cfg, messages):
+                if await request.is_disconnected():
+                    disconnected = True
+                    break
+                yield sse_event("delta", {"content": delta})
         if not disconnected:
             yield sse_event("done", {"finish_reason": "stop", **meta})
     except APIError as e:  # SDK 抛出的 API 层错误

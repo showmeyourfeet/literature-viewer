@@ -30,7 +30,7 @@ from ..models.schemas import (
     LlmConfig,
     LlmProfile,
 )
-from ..services import llm_service
+from ..services import codex_service, llm_service
 
 router = APIRouter()
 
@@ -43,8 +43,15 @@ def health() -> dict[str, bool]:
 
 @router.post("/models/test")
 def test_model(cfg: LlmConfig) -> dict:
-    """1-token 连通性探测；``cfg`` 用完即弃，不缓存。"""
-    result = llm_service.probe(cfg)
+    """1-token 连通性探测；``cfg`` 用完即弃，不缓存。
+
+    按 ``cfg.api_type`` 分派：``codex`` 走 Responses API 探测，其余走
+    Chat Completions 探测。
+    """
+    if cfg.api_type == "codex":
+        result = codex_service.probe(cfg)
+    else:
+        result = llm_service.probe(cfg)
     del cfg  # 显式解除引用；底层密钥字符串交给 GC 回收
     return result
 

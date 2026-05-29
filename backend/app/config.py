@@ -129,6 +129,17 @@ def _normalize_profile(raw: dict, index: int = 0) -> dict | None:
     if extra_headers is not None and not isinstance(extra_headers, dict):
         extra_headers = None
 
+    api_type = str(raw.get("api_type") or raw.get("apiType") or "openai").strip() or "openai"
+    if api_type not in ("openai", "codex"):
+        api_type = "openai"
+
+    reasoning_effort = raw.get("reasoning_effort", raw.get("reasoningEffort"))
+    reasoning_effort = str(reasoning_effort).strip() if reasoning_effort else None
+    reasoning_summary = raw.get("reasoning_summary", raw.get("reasoningSummary"))
+    reasoning_summary = str(reasoning_summary).strip() if reasoning_summary else None
+    instructions = raw.get("instructions")
+    instructions = str(instructions) if instructions not in (None, "") else None
+
     return {
         "id": str(raw.get("id") or f"env-{_slug(name)}"),
         "name": name,
@@ -140,6 +151,10 @@ def _normalize_profile(raw: dict, index: int = 0) -> dict | None:
         "extra_headers": {str(k): str(v) for k, v in extra_headers.items()}
         if isinstance(extra_headers, dict)
         else None,
+        "api_type": api_type,
+        "reasoning_effort": reasoning_effort,
+        "reasoning_summary": reasoning_summary,
+        "instructions": instructions,
     }
 
 

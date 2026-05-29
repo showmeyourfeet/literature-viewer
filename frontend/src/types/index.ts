@@ -22,6 +22,8 @@ export interface ChatMessage {
   pageRef?: number;
   selectionRef?: string;
   status?: 'pending' | 'streaming' | 'done' | 'error';
+  /** Codex（Responses API）profile 流式输出的思考摘要，逐段累积；openai profile 恒为空。 */
+  reasoning?: string;
 }
 
 /**
@@ -49,5 +51,13 @@ export interface LlmProfile {
   temperature: number;
   maxTokens?: number | null;
   extraHeaders?: Record<string, string>;
+  /** 接口类型：'openai' = Chat Completions 兼容（默认）；'codex' = Responses API。 */
+  apiType?: 'openai' | 'codex';
+  /** 仅 codex：推理强度；null = 不指定。 */
+  reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | null;
+  /** 仅 codex：思考摘要粒度；null = 不指定。 */
+  reasoningSummary?: 'auto' | 'concise' | 'detailed' | 'none' | null;
+  /** 仅 codex：system-level instructions；null = 不指定。 */
+  instructions?: string | null;
 }
 

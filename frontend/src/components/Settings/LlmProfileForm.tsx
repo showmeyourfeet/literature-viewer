@@ -45,8 +45,18 @@ export function LlmProfileForm({ profile, onChange }: Props) {
   const [saving, setSaving] = useState(false);
 
   // 父组件切换到另一条 profile 时，重置本地草稿与瞬态状态。
+  // codex profile 若缺 reasoning 字段，按下拉框显示的默认值回填，避免保存后 effort 为 null。
   useEffect(() => {
-    setDraft(profile);
+    const isCodexProfile = (profile.apiType ?? 'openai') === 'codex';
+    setDraft(
+      isCodexProfile
+        ? {
+            ...profile,
+            reasoningEffort: profile.reasoningEffort ?? 'medium',
+            reasoningSummary: profile.reasoningSummary ?? 'auto',
+          }
+        : profile,
+    );
     setStatus({ kind: 'idle' });
     setSaveError(null);
     setSaving(false);
@@ -59,10 +69,33 @@ export function LlmProfileForm({ profile, onChange }: Props) {
     draft.apiKey !== profile.apiKey ||
     draft.model !== profile.model ||
     draft.temperature !== profile.temperature ||
-    (draft.maxTokens ?? null) !== (profile.maxTokens ?? null);
+    (draft.maxTokens ?? null) !== (profile.maxTokens ?? null) ||
+    (draft.apiType ?? 'openai') !== (profile.apiType ?? 'openai') ||
+    (draft.reasoningEffort ?? null) !== (profile.reasoningEffort ?? null) ||
+    (draft.reasoningSummary ?? null) !== (profile.reasoningSummary ?? null) ||
+    (draft.instructions ?? null) !== (profile.instructions ?? null);
+
+  const isCodex = (draft.apiType ?? 'openai') === 'codex';
 
   function patch<K extends keyof LlmProfile>(k: K, v: LlmProfile[K]) {
     setDraft((d) => ({ ...d, [k]: v }));
+  }
+
+  /**
+   * 切换 API 类型。切到 codex 时把 reasoning 字段补成与下拉框显示一致的具体默认值，
+   * 否则用户未手动改动下拉框时这些字段仍为 null，保存后 effort 不生效。
+   */
+  function selectApiType(next: NonNullable<LlmProfile['apiType']>) {
+    setDraft((d) =>
+      next === 'codex'
+        ? {
+            ...d,
+            apiType: 'codex',
+            reasoningEffort: d.reasoningEffort ?? 'medium',
+            reasoningSummary: d.reasoningSummary ?? 'auto',
+          }
+        : { ...d, apiType: next },
+    );
   }
 
   function applyPreset(p: LlmPreset) {
@@ -128,18 +161,38 @@ export function LlmProfileForm({ profile, onChange }: Props) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {LLM_PRESETS.map((p) => (
-          <button
-            key={p.name}
-            type="button"
-            onClick={() => applyPreset(p)}
-            className="rounded-md border border-ink-200 bg-paper px-2 py-1 text-xs text-ink-700 hover:border-accent hover:text-accent"
+      {/* API 类型：openai 兼容 / Codex Responses API。codex 多出 reasoning 字段。 */}
+      <Row label="API 类型">
+        <div className="flex gap-1 rounded-md border border-ink-200 p-0.5">
+          <ApiTypeBtn
+            active={!isCodex}
+            onClick={() => selectApiType('openai')}
           >
-            {p.name}
-          </button>
-        ))}
-      </div>
+            OpenAI 兼容
+          </ApiTypeBtn>
+          <ApiTypeBtn
+            active={isCodex}
+            onClick={() => selectApiType('codex')}
+          >
+            Codex (Responses API)
+          </ApiTypeBtn>
+        </div>
+      </Row>
+
+      {!isCodex && (
+        <div className="flex flex-wrap gap-2">
+          {LLM_PRESETS.map((p) => (
+            <button
+              key={p.name}
+              type="button"
+              onClick={() => applyPreset(p)}
+              className="rounded-md border border-ink-200 bg-paper px-2 py-1 text-xs text-ink-700 hover:border-accent hover:text-accent"
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
+      )}
 
       <Row label="Profile name">
         <input
@@ -213,6 +266,52 @@ export function LlmProfileForm({ profile, onChange }: Props) {
         </Row>
       </div>
 
+      {isCodex && (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <Row label="Reasoning Effort">
+              <select
+                value={draft.reasoningEffort ?? 'medium'}
+                onChange={(e) =>
+                  patch('reasoningEffort', e.target.value as LlmProfile['reasoningEffort'])
+                }
+                className={inputCls}
+              >
+                {(['none', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const).map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </Row>
+            <Row label="Reasoning Summary">
+              <select
+                value={draft.reasoningSummary ?? 'auto'}
+                onChange={(e) =>
+                  patch('reasoningSummary', e.target.value as LlmProfile['reasoningSummary'])
+                }
+                className={inputCls}
+              >
+                {(['auto', 'concise', 'detailed', 'none'] as const).map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </Row>
+          </div>
+          <Row label="Instructions（可选）">
+            <textarea
+              value={draft.instructions ?? ''}
+              onChange={(e) => patch('instructions', e.target.value || null)}
+              placeholder="system 级人格/基础指令；留空则用通用默认提示"
+              rows={2}
+              className={cn(inputCls, 'h-auto resize-y py-1.5')}
+            />
+          </Row>
+        </>
+      )}
+
       <div className="flex items-center gap-2 pt-2">
         <button
           type="button"
@@ -284,5 +383,28 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
       </span>
       {children}
     </label>
+  );
+}
+
+function ApiTypeBtn({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'flex-1 rounded px-2 py-1 text-xs font-medium transition',
+        active ? 'bg-accent text-paper shadow-sm' : 'text-ink-600 hover:bg-ink-100',
+      )}
+    >
+      {children}
+    </button>
   );
 }

@@ -55,6 +55,21 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
               : message.selectionRef}
           </blockquote>
         )}
+        {/* Codex 思考摘要：流式中默认展开，结束后默认折叠（用 key 让 details 重置 open 态）。 */}
+        {!isUser && message.reasoning && message.reasoning.trim() && (
+          <details
+            key={isStreaming ? 'thinking-open' : 'thinking-done'}
+            open={isStreaming}
+            className="mb-2 rounded-md border-l-2 border-ink-200 bg-ink-50/60 px-3 py-1.5"
+          >
+            <summary className="cursor-pointer select-none text-[11px] font-medium uppercase tracking-wide text-ink-400">
+              思考过程
+            </summary>
+            <div className="mt-1.5 whitespace-pre-wrap break-words text-[12.5px] leading-6 text-ink-500">
+              {message.reasoning}
+            </div>
+          </details>
+        )}
         <div className="relative">
           <MarkdownRenderer content={message.content} />
           {/* 流式中：在 assistant 气泡末尾追加一个脉冲光标，提示正在写入 */}

@@ -38,3 +38,5 @@ references/
 # ---------- 操作系统垃圾 ----------
 .DS_Store
 Thumbs.db
+
+mini_codex.py

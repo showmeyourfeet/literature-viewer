@@ -29,6 +29,14 @@ class LlmConfig(BaseModel):
     temperature: float = Field(default=0.3, ge=0, le=2)
     max_tokens: int | None = None
     extra_headers: dict[str, str] | None = None
+    # --- Codex (Responses API) 扩展字段 ---
+    # 全部可选且带默认值，确保既有 openai profile 不受影响（向后兼容）。
+    api_type: Literal["openai", "codex"] = "openai"
+    # 思考强度 / 思考摘要详细度；仅 codex 生效。effort 为 None 或 "none" 时不发 reasoning 块。
+    reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"] | None = None
+    reasoning_summary: Literal["auto", "concise", "detailed", "none"] | None = None
+    # codex 的 instructions（人格/基础指令）；为 None 时调用方使用通用默认提示。
+    instructions: str | None = None
 
     @field_validator("base_url")
     @classmethod
@@ -73,6 +81,9 @@ class ChatMessage(BaseModel):
 
     role: Literal["system", "user", "assistant"]
     content: str
+    # 可选：user 消息携带的图片（http(s) URL / data URL / 本地文件路径）。
+    # 仅 codex 路径会消费；openai 路径忽略。
+    images: list[str] | None = None
 
 
 class ChatRequest(BaseModel):
