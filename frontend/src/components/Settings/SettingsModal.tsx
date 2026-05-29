@@ -55,8 +55,8 @@ export function SettingsModal() {
     setSelectedId(draft.id);
   }
 
-  function persistDraft(p: LlmProfile) {
-    upsertProfile(p); // 校验失败会抛错；由 LlmProfileForm 捕获显示
+  async function persistDraft(p: LlmProfile) {
+    await upsertProfile(p); // 校验/API 失败会抛错；由 LlmProfileForm 捕获显示
     if (pendingNewProfile && p.id === pendingNewProfile.id) {
       setPendingNewProfile(null);
     }

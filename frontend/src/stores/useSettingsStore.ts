@@ -47,11 +47,12 @@ interface SettingsState {
   historyOpen: boolean;
 
   // actions
-  upsertProfile: (p: LlmProfile) => void;
+  upsertProfile: (p: LlmProfile) => Promise<void>;
   deleteProfile: (id: string) => void;
   setActiveProfile: (id: string | null) => void;
   setTheme: (t: ThemeId) => void;
   setMineruToken: (t: string) => void;
+  syncDefaultProfile: () => Promise<void>;
   testConnection: (profileId: string) => Promise<TestResult>;
   openSettings: (open: boolean) => void;
   openHistory: (open: boolean) => void;
@@ -70,6 +71,23 @@ function validateProfile(p: LlmProfile): void {
   }
 }
 
+function sameProfileSlot(a: LlmProfile, b: LlmProfile): boolean {
+  return a.id === b.id || a.name.trim().toLowerCase() === b.name.trim().toLowerCase();
+}
+
+function mergeProfiles(current: LlmProfile[], incoming: LlmProfile[]): LlmProfile[] {
+  const next = current.slice();
+  for (const profile of incoming) {
+    const idx = next.findIndex((existing) => sameProfileSlot(existing, profile));
+    if (idx === -1) {
+      next.unshift(profile);
+    } else {
+      next[idx] = profile;
+    }
+  }
+  return next;
+}
+
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set, get) => ({
@@ -81,31 +99,65 @@ export const useSettingsStore = create<SettingsState>()(
       settingsOpen: false,
       historyOpen: false,
 
-      upsertProfile: (p) => {
+      upsertProfile: async (p) => {
         validateProfile(p);
+        const persisted = await api.saveLlmProfile(p);
         set((s) => {
-          const idx = s.profiles.findIndex((x) => x.id === p.id);
-          if (idx === -1) return { profiles: [...s.profiles, p] };
-          const next = s.profiles.slice();
-          next[idx] = p;
-          return { profiles: next };
+          const profiles = mergeProfiles(
+            s.profiles,
+            persisted.profiles.length > 0 ? persisted.profiles : [p],
+          );
+          const activeProfileId =
+            s.activeProfileId && profiles.some((profile) => profile.id === s.activeProfileId)
+              ? s.activeProfileId
+              : persisted.activeProfileId ?? p.id;
+          return { profiles, activeProfileId };
         });
       },
 
-      deleteProfile: (id) =>
+      deleteProfile: (id) => {
         set((s) => {
           const profiles = s.profiles.filter((p) => p.id !== id);
           const activeProfileId =
             s.activeProfileId === id ? profiles[0]?.id ?? null : s.activeProfileId;
           return { profiles, activeProfileId };
-        }),
+        });
+        void api.deleteLlmProfile(id).catch((err) => {
+          console.warn('Failed to delete LLM profile from .env', err);
+        });
+      },
 
-      setActiveProfile: (activeProfileId) => set({ activeProfileId }),
+      setActiveProfile: (activeProfileId) => {
+        set({ activeProfileId });
+        void api.saveActiveLlmProfile(activeProfileId).catch((err) => {
+          console.warn('Failed to sync active LLM profile to .env', err);
+        });
+      },
 
       // 主题切换为纯 setter；DOM 副作用由 App.tsx 的 useEffect(applyTheme) 负责。
       setTheme: (themeId) => set({ themeId }),
 
       setMineruToken: (mineruToken) => set({ mineruToken }),
+
+      syncDefaultProfile: async () => {
+        try {
+          const defaults = await api.getDefaultLlmProfiles();
+          if (defaults.profiles.length === 0) return;
+
+          defaults.profiles.forEach(validateProfile);
+          set((s) => {
+            const profiles = mergeProfiles(s.profiles, defaults.profiles);
+            const activeProfileId =
+              s.activeProfileId && profiles.some((p) => p.id === s.activeProfileId)
+                ? s.activeProfileId
+                : defaults.activeProfileId ?? defaults.profiles[0]?.id ?? null;
+
+            return { profiles, activeProfileId };
+          });
+        } catch (err) {
+          console.warn('Failed to sync default LLM profile from .env', err);
+        }
+      },
 
       testConnection: async (profileId) => {
         const profile = get().profiles.find((p) => p.id === profileId);

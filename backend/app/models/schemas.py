@@ -41,6 +41,31 @@ class LlmConfig(BaseModel):
         return v
 
 
+class LlmProfile(LlmConfig):
+    """前端可直接导入的一条 LLM profile。"""
+
+    id: str
+    name: str
+
+
+class DefaultLlmProfileResponse(BaseModel):
+    """GET /api/models/default 的响应。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    profile: LlmProfile | None
+    profiles: list[LlmProfile] = Field(default_factory=list)
+    active_profile_id: str | None = None
+
+
+class ActiveLlmProfileRequest(BaseModel):
+    """POST /api/models/active-profile 的请求体。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: str | None = None
+
+
 class ChatMessage(BaseModel):
     """对话历史中的一条消息."""
 

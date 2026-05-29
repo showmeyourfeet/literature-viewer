@@ -11,6 +11,7 @@ import { install as installKeymap } from '@/lib/keymap';
 
 export function App() {
   const themeId = useSettingsStore((s) => s.themeId);
+  const syncDefaultProfile = useSettingsStore((s) => s.syncDefaultProfile);
   const fetchDocs = useDocumentStore((s) => s.fetchDocs);
 
   useEffect(() => {
@@ -22,6 +23,11 @@ export function App() {
   useEffect(() => {
     void fetchDocs();
   }, [fetchDocs]);
+
+  // 启动时把本地 .env 中的默认模型配置同步成一条 profile。
+  useEffect(() => {
+    void syncDefaultProfile();
+  }, [syncDefaultProfile]);
 
   // 全局键盘快捷键集中注册；返回值即 cleanup。
   useEffect(() => installKeymap(), []);

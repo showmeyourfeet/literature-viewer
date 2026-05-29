@@ -17,6 +17,7 @@ frontend/.vite/
 .npm/
 
 # ---------- 运行时产物（含用户上传的论文，绝不入库） ----------
+.dev/
 backend/storage/*
 !backend/storage/.gitkeep
 
@@ -33,7 +34,6 @@ references/
 # ---------- 环境变量与密钥 ----------
 .env
 .env.*
-!.env.example
 
 # ---------- 操作系统垃圾 ----------
 .DS_Store

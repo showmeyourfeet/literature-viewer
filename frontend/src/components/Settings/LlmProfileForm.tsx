@@ -34,7 +34,7 @@ interface Props {
   /** 当前编辑的 profile（来自 store 或 SettingsModal 维护的 pending 草稿）。 */
   profile: LlmProfile;
   /** 点击保存时由父组件落库；其内部可能因校验失败而抛错，由本组件就地展示。 */
-  onChange: (p: LlmProfile) => void;
+  onChange: (p: LlmProfile) => void | Promise<void>;
 }
 
 export function LlmProfileForm({ profile, onChange }: Props) {
@@ -42,12 +42,14 @@ export function LlmProfileForm({ profile, onChange }: Props) {
   const [showKey, setShowKey] = useState(false);
   const [status, setStatus] = useState<TestStatus>({ kind: 'idle' });
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   // 父组件切换到另一条 profile 时，重置本地草稿与瞬态状态。
   useEffect(() => {
     setDraft(profile);
     setStatus({ kind: 'idle' });
     setSaveError(null);
+    setSaving(false);
     setShowKey(false);
   }, [profile.id]);
 
@@ -87,12 +89,15 @@ export function LlmProfileForm({ profile, onChange }: Props) {
     return null;
   }
 
-  function save() {
+  async function save() {
     try {
-      onChange(draft);
+      setSaving(true);
+      await onChange(draft);
       setSaveError(null);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -212,15 +217,15 @@ export function LlmProfileForm({ profile, onChange }: Props) {
         <button
           type="button"
           onClick={save}
-          disabled={!dirty}
+          disabled={!dirty || saving}
           className={cn(
             'inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium',
-            dirty
+            dirty && !saving
               ? 'bg-accent text-paper hover:bg-accent-600'
               : 'cursor-not-allowed bg-ink-100 text-ink-400',
           )}
         >
-          <Save size={14} /> 保存
+          {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} 保存
         </button>
 
         <button

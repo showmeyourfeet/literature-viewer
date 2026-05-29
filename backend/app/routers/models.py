@@ -18,7 +18,18 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from ..models.schemas import LlmConfig
+from ..config import (
+    delete_default_llm_profile,
+    get_default_llm_profiles,
+    set_default_llm_active_profile,
+    upsert_default_llm_profile,
+)
+from ..models.schemas import (
+    ActiveLlmProfileRequest,
+    DefaultLlmProfileResponse,
+    LlmConfig,
+    LlmProfile,
+)
 from ..services import llm_service
 
 router = APIRouter()
@@ -36,3 +47,51 @@ def test_model(cfg: LlmConfig) -> dict:
     result = llm_service.probe(cfg)
     del cfg  # 显式解除引用；底层密钥字符串交给 GC 回收
     return result
+
+
+@router.get("/models/default", response_model=DefaultLlmProfileResponse)
+def default_model() -> DefaultLlmProfileResponse:
+    """返回从本地 .env 读取的模型 profiles；未配置时返回空列表。"""
+    profiles, active_profile_id = get_default_llm_profiles()
+    validated = [LlmProfile.model_validate(p) for p in profiles]
+    return DefaultLlmProfileResponse(
+        profile=validated[0] if validated else None,
+        profiles=validated,
+        active_profile_id=active_profile_id,
+    )
+
+
+@router.post("/models/profiles", response_model=DefaultLlmProfileResponse)
+def save_model_profile(profile: LlmProfile) -> DefaultLlmProfileResponse:
+    """把前端保存的 profile 回写到本地 .env；同名 profile 直接覆写。"""
+    profiles, active_profile_id = upsert_default_llm_profile(profile.model_dump())
+    validated = [LlmProfile.model_validate(p) for p in profiles]
+    return DefaultLlmProfileResponse(
+        profile=validated[0] if validated else None,
+        profiles=validated,
+        active_profile_id=active_profile_id,
+    )
+
+
+@router.post("/models/active-profile", response_model=DefaultLlmProfileResponse)
+def save_active_model_profile(req: ActiveLlmProfileRequest) -> DefaultLlmProfileResponse:
+    """把当前选中的 profile id 回写到本地 .env。"""
+    profiles, active_profile_id = set_default_llm_active_profile(req.profile_id)
+    validated = [LlmProfile.model_validate(p) for p in profiles]
+    return DefaultLlmProfileResponse(
+        profile=validated[0] if validated else None,
+        profiles=validated,
+        active_profile_id=active_profile_id,
+    )
+
+
+@router.delete("/models/profiles/{profile_id}", response_model=DefaultLlmProfileResponse)
+def delete_model_profile(profile_id: str) -> DefaultLlmProfileResponse:
+    """从本地 .env 中删除指定 profile。"""
+    profiles, active_profile_id = delete_default_llm_profile(profile_id)
+    validated = [LlmProfile.model_validate(p) for p in profiles]
+    return DefaultLlmProfileResponse(
+        profile=validated[0] if validated else None,
+        profiles=validated,
+        active_profile_id=active_profile_id,
+    )

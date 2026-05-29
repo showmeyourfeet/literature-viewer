@@ -56,6 +56,17 @@ interface BackendLlmConfig {
   extra_headers: Record<string, string> | null;
 }
 
+interface BackendLlmProfile extends BackendLlmConfig {
+  id: string;
+  name: string;
+}
+
+interface BackendDefaultLlmProfileResponse {
+  profile: BackendLlmProfile | null;
+  profiles: BackendLlmProfile[];
+  active_profile_id: string | null;
+}
+
 interface BackendTestResult {
   ok: boolean;
   latency_ms: number;
@@ -69,6 +80,12 @@ export interface TestResult {
   latencyMs: number;
   model: string;
   message: string | null;
+}
+
+export interface DefaultLlmProfiles {
+  profile: LlmProfile | null;
+  profiles: LlmProfile[];
+  activeProfileId: string | null;
 }
 
 // -------- 内部工具 --------
@@ -123,6 +140,29 @@ function toBackendLlmConfig(profile: LlmProfile): BackendLlmConfig {
     temperature: profile.temperature,
     max_tokens: profile.maxTokens ?? null,
     extra_headers: profile.extraHeaders ?? null,
+  };
+}
+
+/** camelCase 前端 profile → 后端 profile。 */
+function toBackendLlmConfigWithProfile(profile: LlmProfile): BackendLlmProfile {
+  return {
+    ...toBackendLlmConfig(profile),
+    id: profile.id,
+    name: profile.name,
+  };
+}
+
+/** 后端默认 profile → 前端 camelCase profile。 */
+function adaptLlmProfile(profile: BackendLlmProfile): LlmProfile {
+  return {
+    id: profile.id,
+    name: profile.name,
+    baseUrl: profile.base_url,
+    apiKey: profile.api_key,
+    model: profile.model,
+    temperature: profile.temperature,
+    maxTokens: profile.max_tokens,
+    extraHeaders: profile.extra_headers ?? undefined,
   };
 }
 
@@ -262,6 +302,47 @@ export function getDocumentFileUrl(id: string): string {
 }
 
 // -------- 模型接口 --------
+
+/** GET /models/default */
+export async function getDefaultLlmProfiles(): Promise<DefaultLlmProfiles> {
+  const data = await request<BackendDefaultLlmProfileResponse>('/models/default');
+  return {
+    profile: data.profile ? adaptLlmProfile(data.profile) : null,
+    profiles: data.profiles.map(adaptLlmProfile),
+    activeProfileId: data.active_profile_id,
+  };
+}
+
+/** POST /models/profiles */
+export async function saveLlmProfile(profile: LlmProfile): Promise<DefaultLlmProfiles> {
+  const data = await request<BackendDefaultLlmProfileResponse>('/models/profiles', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(toBackendLlmConfigWithProfile(profile)),
+  });
+  return {
+    profile: data.profile ? adaptLlmProfile(data.profile) : null,
+    profiles: data.profiles.map(adaptLlmProfile),
+    activeProfileId: data.active_profile_id,
+  };
+}
+
+/** POST /models/active-profile */
+export async function saveActiveLlmProfile(profileId: string | null): Promise<void> {
+  await request<BackendDefaultLlmProfileResponse>('/models/active-profile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ profile_id: profileId }),
+  });
+}
+
+/** DELETE /models/profiles/{id} */
+export async function deleteLlmProfile(profileId: string): Promise<void> {
+  await request<BackendDefaultLlmProfileResponse>(
+    `/models/profiles/${encodeURIComponent(profileId)}`,
+    { method: 'DELETE' },
+  );
+}
 
 /** POST /models/test */
 export async function testModel(profile: LlmProfile): Promise<TestResult> {

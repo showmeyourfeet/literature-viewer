@@ -54,11 +54,42 @@ npm run dev
 
 推荐在两个终端窗口分别按上面的「后端启动」「前端启动」执行。当前不强制使用 `docker-compose`，本机直跑即可。
 
+### 本地模型配置
+
+可以把模型 profile 写在仓库根目录 `.env`（也兼容 `backend/.env`）。后端启动时会读取 `.env`，前端打开时自动同步；如果你已有其它 profile，不会强制切换。
+
+在前端页面保存 profile 时，也会回写到 `.env` 的 `LV_LLM_PROFILES_JSON`。同名 profile（忽略大小写和首尾空格）会覆写，不同名则追加；切换当前模型会同步 `LV_LLM_ACTIVE_PROFILE_ID`。
+
+```bash
+cp .env.example .env
+```
+
+单 profile 起步变量：
+
+```bash
+LV_LLM_NAME=DeepSeek
+LV_LLM_BASE_URL=https://api.deepseek.com/v1
+LV_LLM_API_KEY=sk-your-api-key
+LV_LLM_MODEL=deepseek-chat
+LV_LLM_TEMPERATURE=0.3
+# LV_LLM_MAX_TOKENS=4096
+# LV_LLM_EXTRA_HEADERS={"X-Custom-Header":"value"}
+```
+
+同时兼容 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`。
+
+前端回写后会生成多 profile 变量：
+
+```bash
+LV_LLM_PROFILES_JSON=[{"id":"env-deepseek","name":"DeepSeek","base_url":"https://api.deepseek.com/v1","api_key":"sk-your-api-key","model":"deepseek-chat","temperature":0.3,"max_tokens":null,"extra_headers":null}]
+LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
+```
+
 ## 安全与定位说明
 
 - 这是一个**本机使用的工具**，不面向多用户部署。
 - 后端默认绑定 `127.0.0.1:8000`，不暴露到局域网；CORS 仅放行 `http://localhost:5173` 与 `http://127.0.0.1:5173`。
-- LLM 的 `api_key` 只保存在浏览器 `localStorage["lv:settings"]`，不写入磁盘、不进后端日志；后端在 `/api/models/test` 与 `/api/chat/*` 调用结束后立即丢弃 `cfg`，日志只记录 `base_url` 主机名 + `model` 名。
+- LLM 的 `api_key` 可放在本地 `.env`，前端会同步到浏览器 `localStorage["lv:settings"]` 供本机页面发起请求；后端在 `/api/models/test` 与 `/api/chat/*` 调用结束后立即丢弃 `cfg`，日志只记录 `base_url` 主机名 + `model` 名。
 
 ## 已实现
 
