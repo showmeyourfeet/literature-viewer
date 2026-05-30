@@ -41,9 +41,9 @@ export function ContextToggle() {
             onClick={() => setContextMode(o.id)}
             title={o.hint}
             className={cn(
-              'flex h-7 items-center gap-1 rounded-md px-2 text-xs transition',
+              'flex h-7 items-center gap-1 rounded-md px-2 text-xs transition active:scale-95',
               contextMode === o.id
-                ? 'bg-accent text-paper shadow-sm'
+                ? 'bg-gradient-to-br from-accent to-accent-600 text-paper shadow-[0_2px_8px_rgb(var(--accent)/0.3)]'
                 : 'text-ink-600 hover:bg-ink-100',
               disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent',
             )}

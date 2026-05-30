@@ -103,6 +103,7 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - **PDF reading**: real rendering based on `react-pdf` with a selectable text layer; previous / next page, page jump (out-of-range rejected), zoom 25%–400%, Fit Width / Fit Page
 - **Selection popover**: explain / translate / summarize (SSE streaming) + copy + send to chat; empty selection or unrecognizable characters → "selection unrecognizable" toast; close with `Esc` or by clicking outside
 - **Chat**: streaming SSE + Markdown + LaTeX (KaTeX) + code highlighting (`prism-react-renderer`) + `Ctrl/Cmd+Enter` to send + `Shift+Enter` for newline + "Stop" during streaming triggers `AbortController`
+- **Image input**: attach images to a chat message via the picker or by pasting from the clipboard (thumbnail strip with per-image removal, up to 6 images / 10MB each). Images flow through both the OpenAI-compatible path (multimodal `content` array) and the Codex / Responses API path (`input_image`); requires a vision-capable model on the active profile
 - **Context modes**: `none / current page / selection / full text`; the backend truncates by a character budget and, when over the limit, falls back to a `current_page ± 2` page window with `warning="truncated"`
 - **Multi-LLM profiles**: add / edit / delete, one-click presets (OpenAI → DeepSeek → Ollama → SiliconFlow → Together), test connection (1-token probe + latency readout), one-click switch in the top bar
 - **Layout**: left/right, top/bottom, swap, drag to resize, reset, persisted to `lv:layout`
@@ -119,7 +120,7 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 ## Roadmap (non-goals beyond the MVP)
 
 - ChromaDB RAG (to replace the character-truncation implementation of `full` mode)
-- Screenshot questions / vision-capable model support
+- Screenshot questions (one-click "send region to chat"; manual image attachment already shipped)
 - Marker / Nougat two-column and formula enhancements
 - Multiple conversation branches per document
 - Thumbnail sidebar

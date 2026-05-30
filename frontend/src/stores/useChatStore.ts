@@ -47,6 +47,30 @@ function makeThread(title = '新对话'): ChatThread {
   return { id: newId(), title, messages: [], createdAt: now, updatedAt: now };
 }
 
+/**
+ * 持久化前清洗：把消息 images 里的 base64 data URL 丢弃（体积太大会撑爆
+ * localStorage 配额），仅保留远程 http(s) URL。不改动运行时 state，只作用
+ * 于 persist 的快照。
+ */
+function stripInlineImages(
+  threadsByDoc: Record<string, ChatThread[]>,
+): Record<string, ChatThread[]> {
+  const out: Record<string, ChatThread[]> = {};
+  for (const [docId, threads] of Object.entries(threadsByDoc)) {
+    out[docId] = threads.map((t) => ({
+      ...t,
+      messages: t.messages.map((m) => {
+        if (!m.images || m.images.length === 0) return m;
+        const kept = m.images.filter((src) => !src.startsWith('data:'));
+        return kept.length === m.images.length
+          ? m
+          : { ...m, images: kept.length ? kept : undefined };
+      }),
+    }));
+  }
+  return out;
+}
+
 /** 取首条 user 消息的前 24 字作为 thread 标题；过长省略号收尾。 */
 function deriveTitle(text: string): string {
   const s = text.trim().replace(/\s+/g, ' ');
@@ -60,6 +84,8 @@ interface SendOptions {
   contextMode?: ContextMode;
   currentPage?: number | null;
   selection?: { text: string; page: number } | null;
+  /** user 消息附带的图片（data URL）。多模态模型会消费。 */
+  images?: string[];
 }
 
 interface ChatState {
@@ -244,7 +270,9 @@ export const useChatStore = create<ChatState>()(
       async send(text, opts) {
         if (get().isStreaming) return;
         const trimmed = text.trim();
-        if (!trimmed) return;
+        const images = opts?.images ?? [];
+        // 允许「纯图片」消息：有文字或有图片即可发送。
+        if (!trimmed && images.length === 0) return;
 
         const docKey =
           opts?.docId ?? useDocumentStore.getState().currentDocId ?? NO_DOC_KEY;
@@ -268,6 +296,7 @@ export const useChatStore = create<ChatState>()(
           pageRef: currentPage ?? undefined,
           selectionRef: selection?.text,
           status: 'done',
+          images: images.length ? images : undefined,
         };
 
         if (!profile) {
@@ -294,8 +323,16 @@ export const useChatStore = create<ChatState>()(
         const priorMessages = priorThread?.messages ?? [];
         const messages = priorMessages
           .filter((m) => m.status !== 'error' && m.role !== 'system')
-          .map((m) => ({ role: m.role, content: m.content }))
-          .concat({ role: 'user', content: trimmed });
+          .map((m) => ({
+            role: m.role,
+            content: m.content,
+            ...(m.images?.length ? { images: m.images } : {}),
+          }))
+          .concat({
+            role: 'user',
+            content: trimmed,
+            ...(images.length ? { images } : {}),
+          });
 
         const assistantMsg: ChatMessage = {
           id: newId(),
@@ -372,7 +409,9 @@ export const useChatStore = create<ChatState>()(
       version: 2,
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({
-        threadsByDoc: s.threadsByDoc,
+        // 持久化前剔除消息里的 base64 data URL：它们体积大，会撑爆
+        // localStorage 配额。远程 http(s) 图片 URL 体积小，予以保留。
+        threadsByDoc: stripInlineImages(s.threadsByDoc),
         activeThreadByDoc: s.activeThreadByDoc,
         contextMode: s.contextMode,
       }),

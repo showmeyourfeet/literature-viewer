@@ -18,7 +18,9 @@
 
 from __future__ import annotations
 
+import base64
 import logging
+import mimetypes
 import time
 from typing import TYPE_CHECKING, Iterable, Iterator
 from urllib.parse import urlparse
@@ -49,16 +51,50 @@ def _host_of(base_url: str) -> str | None:
         return None
 
 
+def _image_to_url(src: str) -> str:
+    """把一张图片归一化为 OpenAI ``image_url`` 可用的 URL。
+
+    - http(s):// 或 data: 开头 -> 直接透传；
+    - 本地路径               -> 读字节并 base64 编成 data URL。
+    """
+    if src.startswith(("http://", "https://", "data:")):
+        return src
+    with open(src, "rb") as f:
+        raw = f.read()
+    mime = mimetypes.guess_type(src)[0] or "image/png"
+    encoded = base64.standard_b64encode(raw).decode("ascii")
+    return f"data:{mime};base64,{encoded}"
+
+
 def _normalize_messages(
     messages: list[dict] | list[ChatMessage] | Iterable[dict | ChatMessage],
 ) -> list[dict]:
-    """把 ``ChatMessage`` 与原生 dict 混合的列表归一化为 ``[{role, content}, ...]``。"""
+    """把 ``ChatMessage`` 与原生 dict 混合的列表归一化为 OpenAI chat 消息。
+
+    - 普通消息归一化为 ``{role, content}``（``content`` 为字符串）。
+    - 带 ``images`` 的消息按 OpenAI 多模态约定展开为
+      ``content: [{type:"text",...}, {type:"image_url",...}, ...]``。
+      仅 ``user`` 消息会携带图片；其它角色的 ``images`` 字段被忽略。
+    - ``images`` 这个自定义键绝不直接透传给 SDK（OpenAI 会拒绝未知字段）。
+    """
     out: list[dict] = []
     for m in messages:
-        if isinstance(m, ChatMessage):
-            out.append(m.model_dump())
+        raw = m.model_dump() if isinstance(m, ChatMessage) else dict(m)
+        images = raw.pop("images", None)
+        role = raw.get("role")
+        text = raw.get("content") or ""
+
+        if images and role == "user":
+            parts: list[dict] = []
+            if text:
+                parts.append({"type": "text", "text": text})
+            for src in images:
+                parts.append(
+                    {"type": "image_url", "image_url": {"url": _image_to_url(src)}}
+                )
+            out.append({"role": role, "content": parts})
         else:
-            out.append(dict(m))
+            out.append({"role": role, "content": text})
     return out
 
 

@@ -25,7 +25,11 @@ import { API_BASE } from './api';
 
 export interface StreamChatRequest {
   profile: LlmProfile;
-  messages: { role: 'system' | 'user' | 'assistant'; content: string }[];
+  messages: {
+    role: 'system' | 'user' | 'assistant';
+    content: string;
+    images?: string[];
+  }[];
   docId?: string | null;
   contextMode: ContextMode;
   currentPage?: number | null;

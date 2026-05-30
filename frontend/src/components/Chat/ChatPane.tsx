@@ -53,8 +53,8 @@ export function ChatPane() {
 
   return (
     <div className="flex h-full flex-col bg-paper">
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-ink-100 px-4">
-        <div className="grid h-6 w-6 place-items-center rounded-md bg-accent/10 text-[11px] font-semibold text-accent">
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-ink-100 bg-paper/80 px-4 backdrop-blur">
+        <div className="grid h-6 w-6 place-items-center rounded-md bg-gradient-to-br from-accent to-accent-600 text-[11px] font-semibold text-paper shadow-sm">
           AI
         </div>
         <div className="min-w-0">

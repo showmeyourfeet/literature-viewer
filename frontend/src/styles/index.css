@@ -59,6 +59,40 @@ body {
   color: rgb(var(--ink-800));
 }
 
+/* ---- Motion primitives (shared, layout-neutral) ---- */
+@keyframes lv-fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes lv-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.lv-fade-in-up {
+  animation: lv-fade-in-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.lv-pop-in {
+  animation: lv-pop-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv-fade-in-up,
+  .lv-pop-in {
+    animation: none;
+  }
+}
+
 /* Markdown body */
 .markdown-body {
   @apply text-[15px] leading-7 text-ink-800;

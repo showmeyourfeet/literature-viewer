@@ -103,6 +103,7 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - **PDF 阅读**：基于 `react-pdf` 的真实渲染，文本层划词；上一页 / 下一页 / 页码跳转（越界拒绝）/ 缩放 25%–400% / Fit Width / Fit Page
 - **划词浮窗**：解释 / 翻译 / 总结（SSE 流式）+ 复制 + 发送到对话；空选区或不可识别字符 → toast「选区不可识别」；`Esc` 或点击外部关闭
 - **Chat**：流式 SSE + Markdown + LaTeX（KaTeX）+ 代码高亮（`prism-react-renderer`）+ `Ctrl/Cmd+Enter` 发送 + `Shift+Enter` 换行 + 流式中点击「停止」触发 `AbortController`
+- **图像输入**：可通过附加按钮或剪贴板粘贴给消息附带图片（缩略图条 + 单张移除，最多 6 张 / 单张 10MB）。图像在 OpenAI 兼容路径（多模态 `content` 数组）与 Codex / Responses API 路径（`input_image`）下均已打通；需要当前 profile 使用支持视觉的模型
 - **上下文模式**：`none / 当前页 / 选中 / 全文`；后端按字符预算截断，超限时退化为 `current_page ± 2` 页并下发 `warning="truncated"`
 - **多 LLM Profile**：增删改 / 一键预设（OpenAI → DeepSeek → Ollama → SiliconFlow → Together）/ 测试连接（1-token 探测 + 延迟回显）/ 顶栏一键切换
 - **布局**：左右 / 上下 / 对调 / 拖拽改比例 / 重置 / 持久化到 `lv:layout`
@@ -119,7 +120,7 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 ## 路线图（MVP 之外的非目标）
 
 - ChromaDB RAG（替换 `full` 模式的字符截断实现）
-- 截图询问 / vision-capable 模型支持
+- 截图询问（一键「框选发送到对话」；手动附加图片已实现）
 - Marker / Nougat 双栏与公式增强
 - 同一文档下多对话分支
 - 缩略图侧栏

@@ -24,6 +24,8 @@ export interface ChatMessage {
   status?: 'pending' | 'streaming' | 'done' | 'error';
   /** Codex（Responses API）profile 流式输出的思考摘要，逐段累积；openai profile 恒为空。 */
   reasoning?: string;
+  /** user 消息附带的图片（data URL / http(s) URL）。多模态模型会消费。 */
+  images?: string[];
 }
 
 /**

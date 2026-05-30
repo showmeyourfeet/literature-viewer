@@ -1,21 +1,82 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
-import { Paperclip, Send, Square } from 'lucide-react';
+import { ImagePlus, Send, Square, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { useChatStore } from '@/stores/useChatStore';
 import { cn } from '@/lib/cn';
 import { ContextToggle } from './ContextToggle';
 
+/** 单张图片上限 10 MiB，避免 data URL 撑爆请求体 / localStorage。 */
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+/** 一条消息最多附 6 张图。 */
+const MAX_IMAGES = 6;
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
 export function ChatInput() {
   const [value, setValue] = useState('');
+  const [images, setImages] = useState<string[]>([]);
   const isStreaming = useChatStore((s) => s.isStreaming);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  async function addFiles(files: FileList | File[]) {
+    const incoming = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    if (incoming.length === 0) return;
+
+    const room = MAX_IMAGES - images.length;
+    if (room <= 0) {
+      toast.error(`最多附加 ${MAX_IMAGES} 张图片`);
+      return;
+    }
+
+    const picked: string[] = [];
+    for (const file of incoming.slice(0, room)) {
+      if (file.size > MAX_IMAGE_BYTES) {
+        toast.error(`「${file.name || '图片'}」超过 10MB，已跳过`);
+        continue;
+      }
+      try {
+        picked.push(await readAsDataUrl(file));
+      } catch {
+        toast.error('读取图片失败');
+      }
+    }
+    if (picked.length) setImages((prev) => [...prev, ...picked]);
+  }
+
+  function onPickFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    if (e.target.files) void addFiles(e.target.files);
+    // 允许再次选择同一文件
+    e.target.value = '';
+  }
+
+  function onPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const files = Array.from(e.clipboardData.files);
+    if (files.some((f) => f.type.startsWith('image/'))) {
+      e.preventDefault();
+      void addFiles(files);
+    }
+  }
+
+  function removeImage(idx: number) {
+    setImages((prev) => prev.filter((_, i) => i !== idx));
+  }
 
   function handleSend() {
     const text = value.trim();
-    if (!text) return;
+    if (!text && images.length === 0) return;
     // store.send 会自己读取 currentDocId / currentPage / contextMode / selection
     // 并在内部追加 user + 占位 assistant 消息，UI 这里只触发流程即可。
-    void useChatStore.getState().send(text);
+    void useChatStore.getState().send(text, { images });
     setValue('');
+    setImages([]);
   }
 
   function handleStop() {
@@ -30,10 +91,10 @@ export function ChatInput() {
     }
   }
 
-  const sendDisabled = !isStreaming && !value.trim();
+  const sendDisabled = !isStreaming && !value.trim() && images.length === 0;
 
   return (
-    <div className="border-t border-ink-100 bg-paper px-4 py-3">
+    <div className="border-t border-ink-100 bg-paper/80 px-4 py-3 backdrop-blur">
       <div className="mb-2 flex items-center justify-between">
         <ContextToggle />
         <span className="text-[11px] text-ink-400">
@@ -47,26 +108,58 @@ export function ChatInput() {
           发送 · Shift+Enter 换行
         </span>
       </div>
+
+      {images.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-2">
+          {images.map((src, idx) => (
+            <div
+              key={idx}
+              className="group/thumb relative h-16 w-16 overflow-hidden rounded-lg border border-ink-200 bg-ink-50 shadow-sm"
+            >
+              <img src={src} alt="" className="h-full w-full object-cover" />
+              <button
+                type="button"
+                onClick={() => removeImage(idx)}
+                title="移除"
+                className="absolute right-0.5 top-0.5 grid h-5 w-5 place-items-center rounded-full bg-ink-900/70 text-paper opacity-0 transition group-hover/thumb:opacity-100"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div
         className={cn(
-          'flex items-end gap-2 rounded-xl border border-ink-200 bg-paper px-3 py-2.5',
-          'focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20',
+          'flex items-end gap-2 rounded-2xl border border-ink-200 bg-paper px-3 py-2.5 transition',
+          'focus-within:border-accent focus-within:shadow-[0_0_0_4px_rgb(var(--accent)/0.12)]',
         )}
       >
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={onPickFiles}
+        />
         <button
           type="button"
-          title="附加图片（v2）"
-          className="grid h-7 w-7 place-items-center rounded-md text-ink-400 hover:bg-ink-100"
+          onClick={() => fileInputRef.current?.click()}
+          title="附加图片"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-accent/10 hover:text-accent"
         >
-          <Paperclip size={15} />
+          <ImagePlus size={16} />
         </button>
         <TextareaAutosize
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           minRows={1}
           maxRows={8}
-          placeholder="问问这篇论文…"
+          placeholder="问问这篇论文，或粘贴 / 附加一张图片…"
           className="min-w-0 flex-1 resize-none bg-transparent text-[14px] leading-6 text-ink-800 outline-none placeholder:text-ink-400"
         />
         <button
@@ -75,9 +168,11 @@ export function ChatInput() {
           disabled={sendDisabled}
           title={isStreaming ? '停止生成' : '发送'}
           className={cn(
-            'grid h-8 w-8 place-items-center rounded-lg text-paper transition',
-            isStreaming ? 'bg-ink-600 hover:bg-ink-700' : 'bg-accent hover:bg-accent-600',
-            sendDisabled && 'opacity-40',
+            'grid h-8 w-8 shrink-0 place-items-center rounded-xl text-paper transition active:scale-95',
+            isStreaming
+              ? 'bg-ink-600 hover:bg-ink-700'
+              : 'bg-accent shadow-[0_2px_10px_rgb(var(--accent)/0.35)] hover:bg-accent-600',
+            sendDisabled && 'opacity-40 shadow-none',
           )}
         >
           {isStreaming ? <Square size={14} /> : <Send size={14} />}

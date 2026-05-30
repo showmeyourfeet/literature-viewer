@@ -242,7 +242,11 @@ def build(
             f"Selected text from page {req.current_page}:\n\n{req.selection}\n\n"
         )
         original = out[idx]
-        out[idx] = ChatMessage(role="user", content=prefix + original.content)
+        out[idx] = ChatMessage(
+            role="user",
+            content=prefix + original.content,
+            images=original.images,
+        )
         return out, {}
 
     # --- full：尝试整篇贴入；超限退化为 current_page ± 2 ------------------

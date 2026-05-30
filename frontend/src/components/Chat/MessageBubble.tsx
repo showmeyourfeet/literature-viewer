@@ -13,7 +13,7 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
   return (
     <div
       className={cn(
-        'group flex gap-3 px-5 py-4',
+        'group flex gap-3 px-5 py-4 lv-fade-in-up',
         isUser ? 'bg-transparent' : 'bg-ink-50/60',
         // 错误态：整条气泡套红色环 + 浅红底，让视觉一眼识别。
         isError && 'rounded-md bg-rose-50/40 ring-1 ring-rose-300/60',
@@ -21,9 +21,9 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
     >
       <div
         className={cn(
-          'grid h-7 w-7 shrink-0 place-items-center rounded-md text-xs',
+          'grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs shadow-sm',
           isUser
-            ? 'bg-accent text-paper'
+            ? 'bg-gradient-to-br from-accent to-accent-600 text-paper'
             : isError
               ? 'border border-rose-300 bg-rose-50 text-rose-600'
               : 'border border-ink-200 bg-paper text-ink-700',
@@ -54,6 +54,25 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
               ? message.selectionRef.slice(0, 220) + '…'
               : message.selectionRef}
           </blockquote>
+        )}
+        {message.images && message.images.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-2">
+            {message.images.map((src, idx) => (
+              <a
+                key={idx}
+                href={src}
+                target="_blank"
+                rel="noreferrer"
+                className="block overflow-hidden rounded-lg border border-ink-200 bg-ink-50 transition hover:ring-2 hover:ring-accent/40"
+              >
+                <img
+                  src={src}
+                  alt=""
+                  className="max-h-44 max-w-[220px] object-cover"
+                />
+              </a>
+            ))}
+          </div>
         )}
         {/* Codex 思考摘要：流式中默认展开，结束后默认折叠（用 key 让 details 重置 open 态）。 */}
         {!isUser && message.reasoning && message.reasoning.trim() && (
