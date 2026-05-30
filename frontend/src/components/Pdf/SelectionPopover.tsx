@@ -44,8 +44,6 @@ export function SelectionPopover({ containerRef }: Props) {
   const [rect, setRect] = useState<{ top: number; left: number; width: number } | null>(null);
   const [text, setText] = useState('');
   const popoverRef = useRef<HTMLDivElement>(null);
-  const setSelection = useChatStore((s) => s.setSelection);
-  const setContextMode = useChatStore((s) => s.setContextMode);
   const appendMessage = useChatStore((s) => s.appendMessage);
   const mutateMessage = useChatStore((s) => s.mutateMessage);
   const docId = useDocumentStore((s) => s.currentDocId);
@@ -128,16 +126,20 @@ export function SelectionPopover({ containerRef }: Props) {
   }
 
   function handleSendToChat() {
-    // Req 3.3：仅写 selection + 切到 selection 模式，不自动发送、不追加消息。
-    // ChatInput 在下次 send 时会自然带上 selection。
+    // 「发送到对话」= 便捷粘贴：把选中文本作为引用注入输入框，由用户补充问题后再发送。
+    // 不切换上下文模式、不自动发送、不追加消息。
     if (!isRecognisableText(text)) {
       toast.error('选区不可识别');
       closePopover();
       return;
     }
-    setSelection({ text, page: currentPage });
-    setContextMode('selection');
-    toast.success('已写入选区，请在输入框补充并发送');
+    const quoted = text
+      .trim()
+      .split('\n')
+      .map((line) => `> ${line}`)
+      .join('\n');
+    useChatStore.getState().requestInputDraft(`${quoted}\n\n`);
+    toast.success('已粘贴到输入框，补充你的问题后发送');
     closePopover();
   }
 

@@ -106,6 +106,12 @@ interface ChatState {
   abortController: AbortController | null;
   /** 标识当前流正在写入哪条 (docId, threadId, assistantMsgId)，用于 abort 收尾。 */
   currentStreamRef: { docId: string; threadId: string; assistantId: string } | null;
+  /**
+   * 「发送到对话」等便捷操作请求把一段文本注入输入框（而非直接发送）。
+   * ChatInput 监听此字段，消费后调用 consumeInputDraft 清空。
+   * 用 token 字段区分每次注入，确保相同文本也能再次触发。
+   */
+  inputDraft: { text: string; token: number } | null;
 
   // -- thread 管理
   ensureThread: (docId: string) => string;
@@ -118,6 +124,10 @@ interface ChatState {
   // -- 消息 / 流
   setContextMode: (mode: ContextMode) => void;
   setImageInfoMaxTurns: (n: number) => void;
+  /** 请求把文本注入聊天输入框（追加到已有内容后）。 */
+  requestInputDraft: (text: string) => void;
+  /** ChatInput 消费 inputDraft 后调用以清空。 */
+  consumeInputDraft: () => void;
   setSelection: (sel: { text: string; page: number } | null) => void;
   /** 给非 send 路径用（比如 SelectionPopover quick-action）；写入当前激活 thread。 */
   appendMessage: (docId: string, msg: ChatMessage) => void;
@@ -172,6 +182,7 @@ export const useChatStore = create<ChatState>()(
       isStreaming: false,
       abortController: null,
       currentStreamRef: null,
+      inputDraft: null,
 
       ensureThread: (docId) => {
         const existing = get().threadsByDoc[docId];
@@ -237,6 +248,8 @@ export const useChatStore = create<ChatState>()(
       setContextMode: (contextMode) => set({ contextMode }),
       setImageInfoMaxTurns: (n) =>
         set({ imageInfoMaxTurns: Number.isFinite(n) && n >= 0 ? Math.floor(n) : 1 }),
+      requestInputDraft: (text) => set({ inputDraft: { text, token: Date.now() } }),
+      consumeInputDraft: () => set({ inputDraft: null }),
       setSelection: (selection) => set({ selection }),
 
       appendMessage: (docId, msg) => {

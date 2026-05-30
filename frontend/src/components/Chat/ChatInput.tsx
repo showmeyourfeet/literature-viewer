@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 import { ImagePlus, Send, Square, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -24,7 +24,25 @@ export function ChatInput() {
   const [value, setValue] = useState('');
   const [images, setImages] = useState<string[]>([]);
   const isStreaming = useChatStore((s) => s.isStreaming);
+  const inputDraft = useChatStore((s) => s.inputDraft);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // 「发送到对话」便捷粘贴：把选区文本追加进输入框并聚焦，由用户补充问题后再发送。
+  useEffect(() => {
+    if (!inputDraft) return;
+    setValue((prev) => (prev ? `${prev}\n${inputDraft.text}` : inputDraft.text));
+    useChatStore.getState().consumeInputDraft();
+    // 聚焦并把光标移到末尾，方便用户接着打字。
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        const end = el.value.length;
+        el.setSelectionRange(end, end);
+      }
+    });
+  }, [inputDraft]);
 
   async function addFiles(files: FileList | File[]) {
     const incoming = Array.from(files).filter((f) => f.type.startsWith('image/'));
@@ -153,6 +171,7 @@ export function ChatInput() {
           <ImagePlus size={16} />
         </button>
         <TextareaAutosize
+          ref={textareaRef}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
