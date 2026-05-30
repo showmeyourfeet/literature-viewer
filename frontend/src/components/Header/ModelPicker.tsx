@@ -171,6 +171,68 @@ function ProfileGroup({
     setDraft('');
   }
 
+  // --- 选择模式（折叠）：每个 profile 一行 + 模型下拉框 ---
+  if (!manage) {
+    return (
+      <div
+        className={cn(
+          'mx-1.5 my-0.5 flex items-center gap-2 rounded-md px-2 py-1.5 transition',
+          isActiveProfile ? 'bg-accent/10' : 'hover:bg-ink-100',
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => onPick(profile.model)}
+          title={isActiveProfile ? '当前模型' : `切换到 ${profile.name}`}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        >
+          <span
+            className={cn(
+              'grid h-4 w-4 shrink-0 place-items-center rounded-full border',
+              isActiveProfile ? 'border-accent bg-accent text-paper' : 'border-ink-300',
+            )}
+          >
+            {isActiveProfile && <Check size={11} />}
+          </span>
+          <span
+            className={cn(
+              'truncate text-sm font-medium',
+              isActiveProfile ? 'text-accent' : 'text-ink-700',
+            )}
+          >
+            {profile.name}
+          </span>
+        </button>
+        <div className="relative shrink-0">
+          <select
+            value={profile.model}
+            onChange={(e) => onPick(e.target.value)}
+            // 阻止冒泡，避免触发外层关闭逻辑
+            onClick={(e) => e.stopPropagation()}
+            className={cn(
+              'h-7 max-w-[150px] appearance-none truncate rounded-md border bg-paper py-0 pl-2 pr-6 text-xs font-medium',
+              'focus:outline-none focus:ring-2 focus:ring-accent/30',
+              isActiveProfile
+                ? 'border-accent/40 text-accent'
+                : 'border-ink-200 text-ink-700',
+            )}
+          >
+            {models.map((model) => (
+              <option key={model} value={model}>
+                {model}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            size={13}
+            className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-400"
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // --- 管理模式（展开）：列出全部候选模型，可增删 ---
   return (
     <div className="px-1.5 py-1">
       <div className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-ink-400">
@@ -207,55 +269,51 @@ function ProfileGroup({
                 </span>
                 <span className="truncate font-medium">{model}</span>
               </button>
-              {manage && (
-                <button
-                  type="button"
-                  onClick={() => onRemove(model)}
-                  disabled={profile.model === model}
-                  title={profile.model === model ? '使用中，无法移除' : '移除'}
-                  className={cn(
-                    'grid h-5 w-5 shrink-0 place-items-center rounded',
-                    profile.model === model
-                      ? 'cursor-not-allowed text-ink-300'
-                      : 'text-ink-400 hover:bg-rose-50 hover:text-rose-500',
-                  )}
-                >
-                  <X size={13} />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => onRemove(model)}
+                disabled={profile.model === model}
+                title={profile.model === model ? '使用中，无法移除' : '移除'}
+                className={cn(
+                  'grid h-5 w-5 shrink-0 place-items-center rounded',
+                  profile.model === model
+                    ? 'cursor-not-allowed text-ink-300'
+                    : 'text-ink-400 hover:bg-rose-50 hover:text-rose-500',
+                )}
+              >
+                <X size={13} />
+              </button>
             </div>
           );
         })}
       </div>
-      {manage && (
-        <div className="mt-1 flex items-center gap-1.5 px-2 pb-1">
-          <input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                commitAdd();
-              }
-            }}
-            placeholder="添加模型名…"
-            className="h-7 min-w-0 flex-1 rounded-md border border-ink-200 bg-paper px-2 text-xs text-ink-800 placeholder:text-ink-400 focus:border-accent focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={commitAdd}
-            disabled={!draft.trim()}
-            className={cn(
-              'grid h-7 w-7 shrink-0 place-items-center rounded-md',
-              draft.trim()
-                ? 'bg-accent text-paper hover:bg-accent-600'
-                : 'cursor-not-allowed bg-ink-100 text-ink-400',
-            )}
-          >
-            <Plus size={14} />
-          </button>
-        </div>
-      )}
+      <div className="mt-1 flex items-center gap-1.5 px-2 pb-1">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commitAdd();
+            }
+          }}
+          placeholder="添加模型名…"
+          className="h-7 min-w-0 flex-1 rounded-md border border-ink-200 bg-paper px-2 text-xs text-ink-800 placeholder:text-ink-400 focus:border-accent focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={commitAdd}
+          disabled={!draft.trim()}
+          className={cn(
+            'grid h-7 w-7 shrink-0 place-items-center rounded-md',
+            draft.trim()
+              ? 'bg-accent text-paper hover:bg-accent-600'
+              : 'cursor-not-allowed bg-ink-100 text-ink-400',
+          )}
+        >
+          <Plus size={14} />
+        </button>
+      </div>
     </div>
   );
 }

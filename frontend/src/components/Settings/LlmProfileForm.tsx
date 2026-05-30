@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Eye, EyeOff, Loader2, Plug, Save } from 'lucide-react';
+import { Check, Eye, EyeOff, Loader2, Plug, Plus, Save, Star, X } from 'lucide-react';
 import type { LlmProfile } from '@/types';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { cn } from '@/lib/cn';
@@ -43,16 +43,18 @@ export function LlmProfileForm({ profile, onChange }: Props) {
   const [status, setStatus] = useState<TestStatus>({ kind: 'idle' });
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [newModel, setNewModel] = useState('');
 
   // 父组件切换到另一条 profile 时，重置本地草稿与瞬态状态。
-  // codex profile 若缺 reasoning 字段，按下拉框显示的默认值回填，避免保存后 effort 为 null。
+  // codex profile 若缺 reasoning summary，按下拉框显示的默认值回填。
+  // reasoning effort 已移交顶栏「推理强度」快捷设置，表单不再拥有该字段
+  //（draft 仍通过展开保留其值，保存时原样回写，不会被清空）。
   useEffect(() => {
     const isCodexProfile = (profile.apiType ?? 'openai') === 'codex';
     setDraft(
       isCodexProfile
         ? {
             ...profile,
-            reasoningEffort: profile.reasoningEffort ?? 'medium',
             reasoningSummary: profile.reasoningSummary ?? 'auto',
           }
         : profile,
@@ -61,6 +63,7 @@ export function LlmProfileForm({ profile, onChange }: Props) {
     setSaveError(null);
     setSaving(false);
     setShowKey(false);
+    setNewModel('');
   }, [profile.id]);
 
   const dirty =
@@ -68,22 +71,50 @@ export function LlmProfileForm({ profile, onChange }: Props) {
     draft.baseUrl !== profile.baseUrl ||
     draft.apiKey !== profile.apiKey ||
     draft.model !== profile.model ||
+    !sameModels(draft, profile) ||
     draft.temperature !== profile.temperature ||
     (draft.maxTokens ?? null) !== (profile.maxTokens ?? null) ||
     (draft.apiType ?? 'openai') !== (profile.apiType ?? 'openai') ||
-    (draft.reasoningEffort ?? null) !== (profile.reasoningEffort ?? null) ||
     (draft.reasoningSummary ?? null) !== (profile.reasoningSummary ?? null) ||
     (draft.instructions ?? null) !== (profile.instructions ?? null);
 
   const isCodex = (draft.apiType ?? 'openai') === 'codex';
+  const models = modelList(draft);
 
   function patch<K extends keyof LlmProfile>(k: K, v: LlmProfile[K]) {
     setDraft((d) => ({ ...d, [k]: v }));
   }
 
+  /** 追加一个候选模型（去重）；首个模型自动设为当前 model。 */
+  function addModel() {
+    const name = newModel.trim();
+    if (!name) return;
+    setDraft((d) => {
+      const list = modelList(d);
+      if (list.includes(name)) return d;
+      const next = [...list, name];
+      return { ...d, models: next, model: d.model?.trim() ? d.model : name };
+    });
+    setNewModel('');
+  }
+
+  /** 移除一个候选模型；若移除的是当前 model，则回退到列表第一个。 */
+  function removeModel(name: string) {
+    setDraft((d) => {
+      const next = modelList(d).filter((m) => m !== name);
+      const model = d.model === name ? next[0] ?? '' : d.model;
+      return { ...d, models: next, model };
+    });
+  }
+
+  /** 把某个候选模型设为当前 model（保存后即生效 / 顶栏默认选中）。 */
+  function setCurrentModel(name: string) {
+    setDraft((d) => ({ ...d, model: name }));
+  }
+
   /**
-   * 切换 API 类型。切到 codex 时把 reasoning 字段补成与下拉框显示一致的具体默认值，
-   * 否则用户未手动改动下拉框时这些字段仍为 null，保存后 effort 不生效。
+   * 切换 API 类型。切到 codex 时补上 reasoning 默认值：summary 供表单下拉显示，
+   * effort 供顶栏「推理强度」快捷设置显示（否则新建 codex profile 的 effort 为 null）。
    */
   function selectApiType(next: NonNullable<LlmProfile['apiType']>) {
     setDraft((d) =>
@@ -99,30 +130,49 @@ export function LlmProfileForm({ profile, onChange }: Props) {
   }
 
   function applyPreset(p: LlmPreset) {
-    setDraft((d) => ({
-      ...d,
-      name: d.name?.trim() ? d.name : p.name,
-      baseUrl: p.baseUrl ?? d.baseUrl,
-      model: p.model ?? d.model,
-      apiKey: p.apiKey ?? d.apiKey,
-    }));
+    setDraft((d) => {
+      const model = p.model ?? d.model;
+      const list = modelList(d);
+      const models = model && !list.includes(model) ? [...list, model] : list;
+      return {
+        ...d,
+        name: d.name?.trim() ? d.name : p.name,
+        baseUrl: p.baseUrl ?? d.baseUrl,
+        model,
+        models,
+        apiKey: p.apiKey ?? d.apiKey,
+      };
+    });
   }
 
-  /** 本地预校验（与 store.validateProfile 同步），用于「测试连接」前的快速失败。 */
+  /** 本地预校验（与 store.validateProfile / 后端 _normalize_profile 同步）。 */
   function localValidate(p: LlmProfile): string | null {
+    if (!p.name || !p.name.trim()) {
+      return 'Profile 名称不能为空';
+    }
     if (!/^https?:\/\//i.test(p.baseUrl)) {
-      return 'baseUrl 需以 http:// 或 https:// 开头';
+      return 'Base URL 需以 http:// 或 https:// 开头';
+    }
+    if (!p.apiKey || !p.apiKey.trim()) {
+      return 'API Key 不能为空';
     }
     if (!p.model || !p.model.trim()) {
-      return 'model 不能为空';
+      return '至少需要一个模型';
     }
     if (!(p.temperature >= 0 && p.temperature <= 2)) {
-      return 'temperature 需在 [0, 2] 之间';
+      return 'Temperature 需在 [0, 2] 之间';
     }
     return null;
   }
 
   async function save() {
+    // 客户端预校验：在发请求前就给出明确的字段级提示，避免后端
+    // 「Incomplete LLM profile」这类含糊错误（最常见的是漏填 API Key）。
+    const localErr = localValidate(draft);
+    if (localErr) {
+      setSaveError(localErr);
+      return;
+    }
     try {
       setSaving(true);
       await onChange(draft);
@@ -231,13 +281,79 @@ export function LlmProfileForm({ profile, onChange }: Props) {
         </div>
       </Row>
 
-      <Row label="Model">
-        <input
-          value={draft.model}
-          onChange={(e) => patch('model', e.target.value)}
-          placeholder="gpt-4o / deepseek-chat / qwen2.5:14b ..."
-          className={inputCls}
-        />
+      <Row label="Models（同一 base_url / api_key 可挂多个模型）">
+        <div className="space-y-1.5">
+          {models.length === 0 && (
+            <p className="text-[12px] text-ink-400">还没有模型，在下面添加一个。</p>
+          )}
+          {models.map((m) => {
+            const isCurrent = draft.model === m;
+            return (
+              <div
+                key={m}
+                className={cn(
+                  'flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm',
+                  isCurrent
+                    ? 'border-accent/40 bg-accent/5 text-ink-800'
+                    : 'border-ink-200 text-ink-700',
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => setCurrentModel(m)}
+                  title={isCurrent ? '当前默认模型' : '设为默认模型'}
+                  className={cn(
+                    'grid h-5 w-5 shrink-0 place-items-center rounded',
+                    isCurrent ? 'text-accent' : 'text-ink-300 hover:text-ink-500',
+                  )}
+                >
+                  <Star size={14} className={isCurrent ? 'fill-current' : ''} />
+                </button>
+                <span className="min-w-0 flex-1 truncate font-medium">{m}</span>
+                {isCurrent && (
+                  <span className="rounded-full bg-accent/10 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
+                    默认
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => removeModel(m)}
+                  title="移除"
+                  className="grid h-5 w-5 shrink-0 place-items-center rounded text-ink-400 hover:bg-rose-50 hover:text-rose-500"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            );
+          })}
+          <div className="flex items-center gap-2 pt-0.5">
+            <input
+              value={newModel}
+              onChange={(e) => setNewModel(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addModel();
+                }
+              }}
+              placeholder="添加模型名，如 gpt-4o / deepseek-chat / qwen3.7-max"
+              className={cn(inputCls, 'flex-1')}
+            />
+            <button
+              type="button"
+              onClick={addModel}
+              disabled={!newModel.trim()}
+              className={cn(
+                'grid h-9 w-9 shrink-0 place-items-center rounded-md',
+                newModel.trim()
+                  ? 'bg-accent text-paper hover:bg-accent-600'
+                  : 'cursor-not-allowed bg-ink-100 text-ink-400',
+              )}
+            >
+              <Plus size={16} />
+            </button>
+          </div>
+        </div>
       </Row>
 
       <div className="grid grid-cols-2 gap-3">
@@ -268,38 +384,21 @@ export function LlmProfileForm({ profile, onChange }: Props) {
 
       {isCodex && (
         <>
-          <div className="grid grid-cols-2 gap-3">
-            <Row label="Reasoning Effort">
-              <select
-                value={draft.reasoningEffort ?? 'medium'}
-                onChange={(e) =>
-                  patch('reasoningEffort', e.target.value as LlmProfile['reasoningEffort'])
-                }
-                className={inputCls}
-              >
-                {(['none', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const).map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </Row>
-            <Row label="Reasoning Summary">
-              <select
-                value={draft.reasoningSummary ?? 'auto'}
-                onChange={(e) =>
-                  patch('reasoningSummary', e.target.value as LlmProfile['reasoningSummary'])
-                }
-                className={inputCls}
-              >
-                {(['auto', 'concise', 'detailed', 'none'] as const).map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </Row>
-          </div>
+          <Row label="Reasoning Summary">
+            <select
+              value={draft.reasoningSummary ?? 'auto'}
+              onChange={(e) =>
+                patch('reasoningSummary', e.target.value as LlmProfile['reasoningSummary'])
+              }
+              className={inputCls}
+            >
+              {(['auto', 'concise', 'detailed', 'none'] as const).map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </Row>
           <Row label="Instructions（可选）">
             <textarea
               value={draft.instructions ?? ''}
@@ -374,6 +473,23 @@ function TestStatusView({ status }: { status: TestStatus }) {
 
 const inputCls =
   'h-9 w-full rounded-md border border-ink-200 bg-paper px-2.5 text-sm text-ink-800 placeholder:text-ink-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20';
+
+/** 取 profile 的候选模型列表，保证当前 model 一定在内（去重保序）。 */
+function modelList(p: LlmProfile): string[] {
+  const out: string[] = [];
+  for (const m of [p.model, ...(p.models ?? [])]) {
+    const name = (m ?? '').trim();
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+/** 两个 profile 的候选模型列表是否一致（顺序敏感）。 */
+function sameModels(a: LlmProfile, b: LlmProfile): boolean {
+  const la = modelList(a);
+  const lb = modelList(b);
+  return la.length === lb.length && la.every((m, i) => m === lb[i]);
+}
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (

@@ -49,6 +49,7 @@ export function SettingsModal() {
       baseUrl: 'https://api.openai.com/v1',
       apiKey: '',
       model: 'gpt-4o',
+      models: ['gpt-4o'],
       temperature: 0.3,
     };
     setPendingNewProfile(draft);
@@ -146,7 +147,10 @@ export function SettingsModal() {
                       >
                         <div className="min-w-0 flex-1">
                           <div className="truncate font-medium">{p.name}</div>
-                          <div className="truncate text-[11px] text-ink-400">{p.model}</div>
+                          <div className="truncate text-[11px] text-ink-400">
+                            {p.model}
+                            {p.models && p.models.length > 1 ? ` · ${p.models.length} 模型` : ''}
+                          </div>
                         </div>
                         <button
                           type="button"

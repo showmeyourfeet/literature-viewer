@@ -5,6 +5,7 @@ import { useSettingsStore } from '@/stores/useSettingsStore';
 import { LayoutControls } from './LayoutControls';
 import { MarkdownBadge } from './MarkdownBadge';
 import { ModelPicker } from './ModelPicker';
+import { ReasoningEffortControl } from './ReasoningEffortControl';
 import { registerUploadTrigger } from '@/lib/keymap';
 import { toast } from 'sonner';
 
@@ -74,6 +75,7 @@ export function TopHeader() {
 
       <div className="ml-auto flex items-center gap-2">
         <ModelPicker />
+        <ReasoningEffortControl />
 
         <button
           type="button"

@@ -54,6 +54,8 @@ interface SettingsState {
   setActiveModel: (profileId: string, model: string) => void;
   /** 覆写某 profile 的候选模型列表（管理模式增删用），回写 .env。 */
   setProfileModels: (profileId: string, models: string[]) => void;
+  /** 设置某 profile 的推理强度（仅 codex 生效），实时回写 .env。 */
+  setReasoningEffort: (profileId: string, effort: LlmProfile['reasoningEffort']) => void;
   setTheme: (t: ThemeId) => void;
   setMineruToken: (t: string) => void;
   syncDefaultProfile: () => Promise<void>;
@@ -176,6 +178,18 @@ export const useSettingsStore = create<SettingsState>()(
         }));
         void api.saveLlmProfile(updated).catch((err) => {
           console.warn('Failed to sync profile models to .env', err);
+        });
+      },
+
+      setReasoningEffort: (profileId, effort) => {
+        const target = get().profiles.find((p) => p.id === profileId);
+        if (!target) return;
+        const updated: LlmProfile = { ...target, reasoningEffort: effort };
+        set((s) => ({
+          profiles: s.profiles.map((p) => (p.id === profileId ? updated : p)),
+        }));
+        void api.saveLlmProfile(updated).catch((err) => {
+          console.warn('Failed to sync reasoning effort to .env', err);
         });
       },
 

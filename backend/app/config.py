@@ -138,9 +138,9 @@ def _normalize_profile(raw: dict, index: int = 0) -> dict | None:
     models: list[str] = []
     if isinstance(raw_models, list):
         for m in raw_models:
-            name = str(m).strip()
-            if name and name not in models:
-                models.append(name)
+            candidate = str(m).strip()
+            if candidate and candidate not in models:
+                models.append(candidate)
     if model and model not in models:
         models.insert(0, model)
 
@@ -202,6 +202,33 @@ def _resolve_legacy_llm_profile() -> dict | None:
     }
 
 
+def _ensure_unique_profile_ids(profiles: list[dict]) -> list[dict]:
+    """保证每个 profile 的 id 唯一，保持顺序，且不丢任何 profile。
+
+    历史数据里可能出现「多个 profile 共用同一个 id」的情况（例如用户在 .env 里
+    复制粘贴出一条变体却忘了改 id：同 id 的 openai 版与 codex 版）。它们其实是
+    用户想保留的不同 profile，因此这里**不合并**，而是给后出现的同 id 行追加
+    ``-2`` / ``-3`` … 后缀，拆成各自独立的 profile（前端用 id 作 React key，
+    重复 id 会引发渲染错乱）。
+    """
+    seen: dict[str, int] = {}
+    result: list[dict] = []
+    for p in profiles:
+        pid = p["id"]
+        if pid not in seen:
+            seen[pid] = 1
+            result.append(p)
+        else:
+            seen[pid] += 1
+            new_id = f"{pid}-{seen[pid]}"
+            while new_id in seen:
+                seen[pid] += 1
+                new_id = f"{pid}-{seen[pid]}"
+            seen[new_id] = 1
+            result.append({**p, "id": new_id})
+    return result
+
+
 def get_default_llm_profiles() -> tuple[list[dict], str | None]:
     """读取本地默认 LLM profiles；JSON 多 profile 优先，旧版单 profile 兜底。"""
     profiles_json = _first_env("LV_LLM_PROFILES_JSON")
@@ -220,6 +247,10 @@ def get_default_llm_profiles() -> tuple[list[dict], str | None]:
                     profile = _normalize_profile(raw, index)
                     if profile:
                         profiles.append(profile)
+
+    # 历史数据自愈：把共用同一 id 的多条 profile 拆成唯一 id（不丢 profile），
+    # 避免前端 React key 冲突与「刷新后被同 id 的陈旧行覆盖」。
+    profiles = _ensure_unique_profile_ids(profiles)
 
     if not profiles:
         legacy_profile = _resolve_legacy_llm_profile()
@@ -268,17 +299,28 @@ def _write_env_values(values: dict[str, str]) -> None:
 
 
 def upsert_default_llm_profile(profile: dict) -> tuple[list[dict], str | None]:
-    """按 name 覆写/追加 profile，并回写到本地 .env。"""
+    """覆写/追加 profile，并回写到本地 .env。
+
+    匹配优先级：先按 ``id`` 命中（前端 profile 自带稳定 id），命中不到再按
+    ``name``（忽略大小写）兜底，最后才追加。这样改了 name 或 model 也不会产生
+    同 id 的重复行。
+    """
     normalized = _normalize_profile(profile)
     if normalized is None:
         raise ValueError("Incomplete LLM profile")
 
     profiles, active_profile_id = get_default_llm_profiles()
     normalized_name = normalized["name"].strip().lower()
+
     existing_index = next(
-        (i for i, p in enumerate(profiles) if p["name"].strip().lower() == normalized_name),
+        (i for i, p in enumerate(profiles) if p["id"] == normalized["id"]),
         -1,
     )
+    if existing_index < 0:
+        existing_index = next(
+            (i for i, p in enumerate(profiles) if p["name"].strip().lower() == normalized_name),
+            -1,
+        )
 
     if existing_index >= 0:
         previous_id = profiles[existing_index]["id"]
