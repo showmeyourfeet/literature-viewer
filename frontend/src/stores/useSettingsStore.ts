@@ -50,6 +50,10 @@ interface SettingsState {
   upsertProfile: (p: LlmProfile) => Promise<void>;
   deleteProfile: (id: string) => void;
   setActiveProfile: (id: string | null) => void;
+  /** 切换活跃 profile 并把其当前 model 设为指定候选模型，回写 .env。 */
+  setActiveModel: (profileId: string, model: string) => void;
+  /** 覆写某 profile 的候选模型列表（管理模式增删用），回写 .env。 */
+  setProfileModels: (profileId: string, models: string[]) => void;
   setTheme: (t: ThemeId) => void;
   setMineruToken: (t: string) => void;
   syncDefaultProfile: () => Promise<void>;
@@ -131,6 +135,47 @@ export const useSettingsStore = create<SettingsState>()(
         set({ activeProfileId });
         void api.saveActiveLlmProfile(activeProfileId).catch((err) => {
           console.warn('Failed to sync active LLM profile to .env', err);
+        });
+      },
+
+      setActiveModel: (profileId, model) => {
+        const target = get().profiles.find((p) => p.id === profileId);
+        if (!target) return;
+        // 确保选中的 model 进入候选列表（去重保序）。
+        const models = target.models?.includes(model)
+          ? target.models
+          : [...(target.models ?? []), model];
+        const updated: LlmProfile = { ...target, model, models };
+        set((s) => ({
+          profiles: s.profiles.map((p) => (p.id === profileId ? updated : p)),
+          activeProfileId: profileId,
+        }));
+        // 回写 .env：profile（带新 model + models）+ active id。
+        void api.saveLlmProfile(updated).catch((err) => {
+          console.warn('Failed to sync profile model to .env', err);
+        });
+        void api.saveActiveLlmProfile(profileId).catch(() => undefined);
+      },
+
+      setProfileModels: (profileId, models) => {
+        const target = get().profiles.find((p) => p.id === profileId);
+        if (!target) return;
+        // 去重保序；当前 model 必须保留在列表内。
+        const seen = new Set<string>();
+        const cleaned: string[] = [];
+        for (const m of [target.model, ...models]) {
+          const name = m.trim();
+          if (name && !seen.has(name)) {
+            seen.add(name);
+            cleaned.push(name);
+          }
+        }
+        const updated: LlmProfile = { ...target, models: cleaned };
+        set((s) => ({
+          profiles: s.profiles.map((p) => (p.id === profileId ? updated : p)),
+        }));
+        void api.saveLlmProfile(updated).catch((err) => {
+          console.warn('Failed to sync profile models to .env', err);
         });
       },
 

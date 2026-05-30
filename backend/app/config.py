@@ -133,6 +133,17 @@ def _normalize_profile(raw: dict, index: int = 0) -> dict | None:
     if api_type not in ("openai", "codex"):
         api_type = "openai"
 
+    # 候选模型列表：去重保序，并确保当前 model 一定在内。
+    raw_models = raw.get("models")
+    models: list[str] = []
+    if isinstance(raw_models, list):
+        for m in raw_models:
+            name = str(m).strip()
+            if name and name not in models:
+                models.append(name)
+    if model and model not in models:
+        models.insert(0, model)
+
     reasoning_effort = raw.get("reasoning_effort", raw.get("reasoningEffort"))
     reasoning_effort = str(reasoning_effort).strip() if reasoning_effort else None
     reasoning_summary = raw.get("reasoning_summary", raw.get("reasoningSummary"))
@@ -151,6 +162,7 @@ def _normalize_profile(raw: dict, index: int = 0) -> dict | None:
         "extra_headers": {str(k): str(v) for k, v in extra_headers.items()}
         if isinstance(extra_headers, dict)
         else None,
+        "models": models or None,
         "api_type": api_type,
         "reasoning_effort": reasoning_effort,
         "reasoning_summary": reasoning_summary,

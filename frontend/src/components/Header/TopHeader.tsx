@@ -4,7 +4,7 @@ import { useDocumentStore } from '@/stores/useDocumentStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { LayoutControls } from './LayoutControls';
 import { MarkdownBadge } from './MarkdownBadge';
-import { cn } from '@/lib/cn';
+import { ModelPicker } from './ModelPicker';
 import { registerUploadTrigger } from '@/lib/keymap';
 import { toast } from 'sonner';
 
@@ -15,7 +15,6 @@ export function TopHeader() {
 
   const profiles = useSettingsStore((s) => s.profiles);
   const activeProfileId = useSettingsStore((s) => s.activeProfileId);
-  const setActiveProfile = useSettingsStore((s) => s.setActiveProfile);
   const openSettings = useSettingsStore((s) => s.openSettings);
   const openHistory = useSettingsStore((s) => s.openHistory);
 
@@ -74,27 +73,7 @@ export function TopHeader() {
       <MarkdownBadge />
 
       <div className="ml-auto flex items-center gap-2">
-        <div className="relative">
-          <select
-            aria-label="Active model"
-            value={activeProfileId ?? ''}
-            onChange={(e) => setActiveProfile(e.target.value)}
-            className={cn(
-              'h-9 appearance-none rounded-lg border border-ink-200 bg-paper px-3 pr-8 text-sm',
-              'text-ink-700 hover:border-ink-300 focus:outline-none focus:ring-2 focus:ring-accent/40',
-            )}
-          >
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {p.model}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            size={14}
-            className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-400"
-          />
-        </div>
+        <ModelPicker />
 
         <button
           type="button"

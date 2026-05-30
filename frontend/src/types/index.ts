@@ -53,6 +53,8 @@ export interface LlmProfile {
   temperature: number;
   maxTokens?: number | null;
   extraHeaders?: Record<string, string>;
+  /** 该 profile 下可快速切换的候选模型名（应包含当前 model）。 */
+  models?: string[];
   /** 接口类型：'openai' = Chat Completions 兼容（默认）；'codex' = Responses API。 */
   apiType?: 'openai' | 'codex';
   /** 仅 codex：推理强度；null = 不指定。 */

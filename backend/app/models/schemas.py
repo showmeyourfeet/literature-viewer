@@ -29,6 +29,9 @@ class LlmConfig(BaseModel):
     temperature: float = Field(default=0.3, ge=0, le=2)
     max_tokens: int | None = None
     extra_headers: dict[str, str] | None = None
+    # 可选：该 profile 下可快速切换的候选模型名列表（应含当前 model）。
+    # 仅供前端模型选择器与 .env 持久化使用；chat/codex 调用忽略此字段。
+    models: list[str] | None = None
     # --- Codex (Responses API) 扩展字段 ---
     # 全部可选且带默认值，确保既有 openai profile 不受影响（向后兼容）。
     api_type: Literal["openai", "codex"] = "openai"
