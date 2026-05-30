@@ -96,6 +96,12 @@ interface ChatState {
 
   contextMode: ContextMode;
   selection: { text: string; page: number } | null;
+  /**
+   * 图片在多轮对话中的存活轮数（以该图所在的 user 轮为第 1 轮）。
+   * 1 = 仅贴图当轮发送图片，之后用占位文本；N = 贴图轮 + 之后 N-1 轮；
+   * 0 = 不限，始终重发。默认 1。
+   */
+  imageInfoMaxTurns: number;
   isStreaming: boolean;
   abortController: AbortController | null;
   /** 标识当前流正在写入哪条 (docId, threadId, assistantMsgId)，用于 abort 收尾。 */
@@ -111,6 +117,7 @@ interface ChatState {
 
   // -- 消息 / 流
   setContextMode: (mode: ContextMode) => void;
+  setImageInfoMaxTurns: (n: number) => void;
   setSelection: (sel: { text: string; page: number } | null) => void;
   /** 给非 send 路径用（比如 SelectionPopover quick-action）；写入当前激活 thread。 */
   appendMessage: (docId: string, msg: ChatMessage) => void;
@@ -160,6 +167,7 @@ export const useChatStore = create<ChatState>()(
       threadsByDoc: {},
       activeThreadByDoc: {},
       contextMode: 'full',
+      imageInfoMaxTurns: 1,
       selection: null,
       isStreaming: false,
       abortController: null,
@@ -227,6 +235,8 @@ export const useChatStore = create<ChatState>()(
         ),
 
       setContextMode: (contextMode) => set({ contextMode }),
+      setImageInfoMaxTurns: (n) =>
+        set({ imageInfoMaxTurns: Number.isFinite(n) && n >= 0 ? Math.floor(n) : 1 }),
       setSelection: (selection) => set({ selection }),
 
       appendMessage: (docId, msg) => {
@@ -321,13 +331,31 @@ export const useChatStore = create<ChatState>()(
         // 历史从 *this thread* 取，不会跨 thread。
         const priorThread = (get().threadsByDoc[docKey] ?? []).find((t) => t.id === threadId);
         const priorMessages = priorThread?.messages ?? [];
-        const messages = priorMessages
-          .filter((m) => m.status !== 'error' && m.role !== 'system')
-          .map((m) => ({
-            role: m.role,
-            content: m.content,
-            ...(m.images?.length ? { images: m.images } : {}),
-          }))
+        const filteredPrior = priorMessages.filter(
+          (m) => m.status !== 'error' && m.role !== 'system',
+        );
+
+        // 图片轮数裁剪：以图片所在 user 轮为第 1 轮，超过 imageInfoMaxTurns 后
+        // 历史图片替换为占位文本（保留文字），避免多轮重复传图浪费 token。
+        // maxTurns=0 表示不限；新发出的这条消息永远带图。
+        const maxTurns = get().imageInfoMaxTurns;
+        const IMAGE_PLACEHOLDER = '[图片已省略：超出图片保留轮数]';
+        const historicUserTurns = filteredPrior.filter((m) => m.role === 'user').length;
+        const currentTurn = historicUserTurns + 1;
+        let userTurnSeen = 0;
+
+        const messages = filteredPrior
+          .map((m) => {
+            if (m.role === 'user') userTurnSeen += 1;
+            const base = { role: m.role, content: m.content };
+            if (!m.images?.length) return base;
+            const keep = maxTurns === 0 || currentTurn - userTurnSeen + 1 <= maxTurns;
+            if (keep) return { ...base, images: m.images };
+            return {
+              ...base,
+              content: m.content ? `${m.content}\n\n${IMAGE_PLACEHOLDER}` : IMAGE_PLACEHOLDER,
+            };
+          })
           .concat({
             role: 'user',
             content: trimmed,
@@ -414,6 +442,7 @@ export const useChatStore = create<ChatState>()(
         threadsByDoc: stripInlineImages(s.threadsByDoc),
         activeThreadByDoc: s.activeThreadByDoc,
         contextMode: s.contextMode,
+        imageInfoMaxTurns: s.imageInfoMaxTurns,
       }),
       // v1 → v2 迁移：旧版 chatsByDoc[docId]: ChatMessage[] → 单 thread 列表
       migrate: (persisted: unknown, version: number) => {
