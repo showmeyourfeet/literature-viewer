@@ -263,27 +263,99 @@ def get_default_llm_profiles() -> tuple[list[dict], str | None]:
     return profiles, profiles[0]["id"] if profiles else None
 
 
+def _dump_profiles_json(profiles: list[dict]) -> str:
+    """把 profiles 序列化为多行缩进 JSON：每个字段独占一行，便于在 .env 里查看/比对。
+
+    ``separators=(",", ":")`` 去掉冒号后的空格，与缩进配合得到「字段逐行、紧凑分隔」
+    的排版；解析仍由 python-dotenv 负责，缩进/换行不影响取值。
+    """
+    return json.dumps(profiles, ensure_ascii=False, indent=2, separators=(",", ":"))
+
+
+# 仅含「裸 token」字符（id、数字等）的值无需加引号。
+_BARE_ENV_VALUE_RE = re.compile(r"^[A-Za-z0-9_.\-]+$")
+
+
 def _quote_env_value(value: str) -> str:
-    """把值编码成 python-dotenv 可读的一行 .env 字符串。"""
+    """把值编码成 python-dotenv 可读的 .env 片段。
+
+    - 纯简单字符（如 profile id）直接裸写，不加引号；
+    - 其余优先用**单引号**包裹：免去 JSON 双引号的 ``\\"`` 转义，且天然支持多行；
+    - 万一值里含单引号，回退到 ``json.dumps``（双引号转义、单行）以保证可解析。
+
+    说明：多行值依赖 python-dotenv 解析（本项目经 ``uvicorn[standard]`` 必装），
+    ``_load_env_file_fallback`` 那条逐行兜底路径只在 dotenv 缺席时触发，不支持多行。
+    """
+    if _BARE_ENV_VALUE_RE.match(value):
+        return value
+    if "'" not in value:
+        return f"'{value}'"
     return json.dumps(value, ensure_ascii=False)
 
 
+def _value_open_quote(value_part: str) -> str | None:
+    """若 value 以引号开头且本行未闭合，返回该引号字符（多行值）；否则返回 None。"""
+    v = value_part.lstrip()
+    if not v or v[0] not in {"'", '"'}:
+        return None
+    quote = v[0]
+    i = 1
+    while i < len(v):
+        ch = v[i]
+        if quote == '"' and ch == "\\":
+            i += 2
+            continue
+        if ch == quote:
+            return None
+        i += 1
+    return quote
+
+
+def _line_closes_quote(line: str, quote: str) -> bool:
+    """续行中是否出现闭合引号。"""
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote == '"' and ch == "\\":
+            i += 2
+            continue
+        if ch == quote:
+            return True
+        i += 1
+    return False
+
+
 def _write_env_values(values: dict[str, str]) -> None:
-    """原地更新 .env 中的若干 key；不存在则追加到文件末尾。"""
+    """原地更新 .env 中的若干 key；不存在则追加到文件末尾。
+
+    支持「跨多行的引号值」：替换某个 key 时，会连同其续行（直到引号闭合）一并替换，
+    避免只改首行而把后续行变成游离垃圾。
+    """
     ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
     lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
     written: set[str] = set()
     next_lines: list[str] = []
 
-    for line in lines:
+    i = 0
+    while i < len(lines):
+        line = lines[i]
         stripped = line.strip()
         candidate = stripped.removeprefix("export ").strip()
         key = candidate.split("=", 1)[0].strip() if "=" in candidate else ""
+        if key:
+            # 跳过该 key 的所有续行（多行引号值），避免遗留游离片段。
+            value_part = candidate.split("=", 1)[1]
+            open_quote = _value_open_quote(value_part)
+            while open_quote is not None and i + 1 < len(lines):
+                i += 1
+                if _line_closes_quote(lines[i], open_quote):
+                    open_quote = None
         if key in values:
             next_lines.append(f"{key}={_quote_env_value(values[key])}")
             written.add(key)
         else:
             next_lines.append(line)
+        i += 1
 
     missing = [key for key in values if key not in written]
     if missing and next_lines and next_lines[-1].strip():
@@ -333,7 +405,7 @@ def upsert_default_llm_profile(profile: dict) -> tuple[list[dict], str | None]:
     active_profile_id = active_profile_id or normalized["id"]
     _write_env_values(
         {
-            "LV_LLM_PROFILES_JSON": json.dumps(profiles, ensure_ascii=False, separators=(",", ":")),
+            "LV_LLM_PROFILES_JSON": _dump_profiles_json(profiles),
             "LV_LLM_ACTIVE_PROFILE_ID": active_profile_id,
         }
     )
@@ -361,9 +433,7 @@ def delete_default_llm_profile(profile_id: str) -> tuple[list[dict], str | None]
 
     _write_env_values(
         {
-            "LV_LLM_PROFILES_JSON": json.dumps(
-                next_profiles, ensure_ascii=False, separators=(",", ":")
-            ),
+            "LV_LLM_PROFILES_JSON": _dump_profiles_json(next_profiles),
             "LV_LLM_ACTIVE_PROFILE_ID": active_profile_id or "",
         }
     )
