@@ -345,7 +345,7 @@ export const useChatStore = create<ChatState>()(
         const priorThread = (get().threadsByDoc[docKey] ?? []).find((t) => t.id === threadId);
         const priorMessages = priorThread?.messages ?? [];
         const filteredPrior = priorMessages.filter(
-          (m) => m.status !== 'error' && m.role !== 'system',
+          (m) => m.status !== 'error' && m.role !== 'system' && !m.excludeFromContext,
         );
 
         // 图片轮数裁剪：以图片所在 user 轮为第 1 轮，超过 imageInfoMaxTurns 后

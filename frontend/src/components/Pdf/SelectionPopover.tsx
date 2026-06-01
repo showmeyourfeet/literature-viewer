@@ -166,6 +166,9 @@ export function SelectionPopover({ containerRef }: Props) {
     const targetThreadId = useChatStore.getState().ensureThread(docId);
 
     const label = ACTION_LABELS[action];
+    // 「翻译」是一次性问答：结果留在界面，但不进入后续对话上下文，
+    // 避免每轮都把译文重新发给 LLM。解释 / 总结仍保留为可追问的上下文。
+    const ephemeral = action === 'translate';
     const userMsg: ChatMessage = {
       id: newId(),
       role: 'user',
@@ -175,6 +178,7 @@ export function SelectionPopover({ containerRef }: Props) {
       pageRef: currentPage,
       selectionRef: text,
       status: 'done',
+      excludeFromContext: ephemeral,
     };
     const assistantId = newId();
     const assistantMsg: ChatMessage = {
@@ -183,6 +187,7 @@ export function SelectionPopover({ containerRef }: Props) {
       content: '',
       createdAt: Date.now(),
       status: 'streaming',
+      excludeFromContext: ephemeral,
     };
     appendMessage(docId, userMsg);
     appendMessage(docId, assistantMsg);

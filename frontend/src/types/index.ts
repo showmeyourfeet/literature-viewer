@@ -26,6 +26,12 @@ export interface ChatMessage {
   reasoning?: string;
   /** user 消息附带的图片（data URL / http(s) URL）。多模态模型会消费。 */
   images?: string[];
+  /**
+   * 仅作前端展示、不参与后续对话上下文的消息。
+   * 划词「翻译」这类一次性问答：结果留在界面给用户看，但下一轮普通对话
+   * 组装 LLM 历史时会跳过它，避免无谓地反复发给模型。
+   */
+  excludeFromContext?: boolean;
 }
 
 /**
