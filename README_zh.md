@@ -20,49 +20,31 @@ references/   早期蓝图与参考实现
 
 约定端口：后端 `127.0.0.1:8000`，前端 `127.0.0.1:5173`。
 
-### 后端启动
+### 安装
 
-推荐使用 [`uv`](https://docs.astral.sh/uv/) 管理 Python 环境（速度更快、依赖解析更稳）。`backend/pyproject.toml` 是依赖的单一来源；`backend/.python-version` 锁定 3.11。
+前置依赖：[`uv`](https://docs.astral.sh/uv/)（Python 环境管理）、Node.js + `npm`，以及 `setsid`（来自 `util-linux`，启动脚本会用到）。
+
+如未安装 `uv`：`pipx install uv` 或参考 [安装指南](https://docs.astral.sh/uv/getting-started/installation/)。
+
+安装前后端依赖（首次执行一次，依赖变动后再执行）：
 
 ```bash
-cd backend
-uv sync                                                       # 创建 .venv 并安装依赖
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+cd backend && uv sync          # 创建 .venv 并安装后端依赖
+cd ../frontend && npm install  # 安装前端依赖
 ```
 
-如未安装 uv：`pipx install uv` 或参考 [安装指南](https://docs.astral.sh/uv/getting-started/installation/)。
+`backend/pyproject.toml` 是 Python 依赖的单一来源（`backend/.python-version` 锁定 3.11；若偏好 `pip`，`requirements.txt` 为其镜像）。
 
-也可以走传统 `pip` 路径（依赖以 `requirements.txt` 为镜像）：
+### 启动
 
-```bash
-cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-健康检查：`curl http://127.0.0.1:8000/api/health` 应返回 `{"ok": true}`。
-
-### 前端启动
+用仓库自带脚本在后台同时拉起前后端（日志写到 `.dev/logs/`）：
 
 ```bash
-cd frontend
-npm install
-npm run dev
-```
-
-打开 `http://127.0.0.1:5173/`。
-
-### 同时启动
-
-最省事的方式是用仓库自带脚本，会在后台同时拉起前后端，并把日志写到 `.dev/logs/`：
-
-```bash
-./scripts/dev.sh        # 启动前后端（需要 uv、npm、setsid）
+./scripts/dev.sh        # 启动前后端
 ./scripts/stop-dev.sh   # 停止由脚本拉起的服务
 ```
 
-如需观察输出，也可以在两个终端窗口分别按上面的「后端启动」「前端启动」执行。当前不强制使用 `docker-compose`，本机直跑即可。
+然后打开 `http://127.0.0.1:5173/`。健康检查：`curl http://127.0.0.1:8000/api/health` 应返回 `{"ok": true}`。
 
 ### 本地模型配置
 

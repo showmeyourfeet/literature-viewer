@@ -20,49 +20,31 @@ references/   Early blueprint and reference implementation
 
 Conventional ports: backend `127.0.0.1:8000`, frontend `127.0.0.1:5173`.
 
-### Start the backend
+### Install
 
-Using [`uv`](https://docs.astral.sh/uv/) to manage the Python environment is recommended (faster, more stable dependency resolution). `backend/pyproject.toml` is the single source of truth for dependencies; `backend/.python-version` pins 3.11.
+Prerequisites: [`uv`](https://docs.astral.sh/uv/) (Python env manager), Node.js + `npm`, and `setsid` (from `util-linux`, used by the start script).
+
+If `uv` is missing: `pipx install uv`, or see the [installation guide](https://docs.astral.sh/uv/getting-started/installation/).
+
+Install dependencies for both sides (run once, and again after dependencies change):
 
 ```bash
-cd backend
-uv sync                                                       # create .venv and install deps
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+cd backend && uv sync          # create .venv and install backend deps
+cd ../frontend && npm install  # install frontend deps
 ```
 
-If uv is not installed: `pipx install uv`, or see the [installation guide](https://docs.astral.sh/uv/getting-started/installation/).
+`backend/pyproject.toml` is the single source of truth for Python dependencies (`backend/.python-version` pins 3.11; `requirements.txt` mirrors them for the `pip` path if you prefer it).
 
-The traditional `pip` path also works (`requirements.txt` mirrors the dependencies):
+### Start
 
-```bash
-cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-Health check: `curl http://127.0.0.1:8000/api/health` should return `{"ok": true}`.
-
-### Start the frontend
+Use the bundled script to launch backend and frontend together in the background (logs go to `.dev/logs/`):
 
 ```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Open `http://127.0.0.1:5173/`.
-
-### Start both at once
-
-The easiest way is the bundled scripts, which launch backend and frontend in the background and write logs to `.dev/logs/`:
-
-```bash
-./scripts/dev.sh        # start backend + frontend (requires uv, npm, setsid)
+./scripts/dev.sh        # start backend + frontend
 ./scripts/stop-dev.sh   # stop services launched by the script
 ```
 
-If you want to watch the output, you can also run "Start the backend" and "Start the frontend" in two separate terminal windows. `docker-compose` is not required for now; running directly on your machine is fine.
+Then open `http://127.0.0.1:5173/`. Health check: `curl http://127.0.0.1:8000/api/health` should return `{"ok": true}`.
 
 ### Local model configuration
 
