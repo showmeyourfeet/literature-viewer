@@ -21,7 +21,7 @@
 
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { ChatMessage, ChatThread, ContextMode } from '@/types';
+import type { ChatMessage, ChatThread, ContextMode, LlmProfile } from '@/types';
 import { streamChat } from '@/lib/sseClient';
 import { useSettingsStore } from './useSettingsStore';
 import { useDocumentStore } from './useDocumentStore';
@@ -29,6 +29,45 @@ import { useDocumentStore } from './useDocumentStore';
 export const MAX_HISTORY_PER_THREAD = 200;
 const NO_DOC_KEY = '__no_doc__';
 const TITLE_MAX_CHARS = 24;
+const IMAGE_PLACEHOLDER = '[图片已省略：超出图片保留轮数]';
+
+/** 发往 LLM 的单条消息（与 sseClient `StreamChatRequest.messages` 对齐）。 */
+type LlmMessage = { role: ChatMessage['role']; content: string; images?: string[] };
+
+/**
+ * 把一段对话历史（以待回答的 user 轮结尾）组装成发往 LLM 的 messages。
+ * - 丢弃 error / system / excludeFromContext 的消息。
+ * - 图片轮数裁剪：以最后一个 user 轮为第 1 轮往前数，超过 maxTurns 的历史
+ *   图片替换为文字占位（保留文字）。maxTurns=0 表示不限。
+ */
+function buildLlmMessages(history: ChatMessage[], maxTurns: number): LlmMessage[] {
+  const filtered = history.filter(
+    (m) => m.status !== 'error' && m.role !== 'system' && !m.excludeFromContext,
+  );
+  const totalUserTurns = filtered.filter((m) => m.role === 'user').length;
+  let userTurnSeen = 0;
+  return filtered.map((m) => {
+    if (m.role === 'user') userTurnSeen += 1;
+    const base: LlmMessage = { role: m.role, content: m.content };
+    if (!m.images?.length) return base;
+    const keep = maxTurns === 0 || totalUserTurns - userTurnSeen + 1 <= maxTurns;
+    if (keep) return { ...base, images: m.images };
+    return {
+      ...base,
+      content: m.content ? `${m.content}\n\n${IMAGE_PLACEHOLDER}` : IMAGE_PLACEHOLDER,
+    };
+  });
+}
+
+/** 取历史中最后一条 user 消息携带的上下文（重新生成 / 编辑重发时复用）。 */
+function contextFromLastUser(history: ChatMessage[], fallbackMode: ContextMode) {
+  const lastUser = [...history].reverse().find((m) => m.role === 'user');
+  return {
+    contextMode: lastUser?.contextMode ?? fallbackMode,
+    currentPage: lastUser?.pageRef ?? null,
+    selection: lastUser?.selectionRef ?? null,
+  };
+}
 
 function newId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
@@ -140,6 +179,21 @@ interface ChatState {
   ) => void;
   clear: (docId: string, threadId?: string) => void;
   send: (text: string, opts?: SendOptions) => Promise<void>;
+  /**
+   * 重新生成某条 assistant 回复：删除它（及其之后的所有消息），用它前面的
+   * 对话历史重新发起流式请求。网络抖动 / 回复不满意时使用。
+   */
+  regenerate: (docId: string, threadId: string, assistantId: string) => Promise<void>;
+  /**
+   * 原地修改某条 user 消息并重发：把该消息内容替换为 newText，删除其后的所有
+   * 消息，然后重新发起流式请求。发送失败 / 想改问法时使用。
+   */
+  editAndResend: (
+    docId: string,
+    threadId: string,
+    userMsgId: string,
+    newText: string,
+  ) => Promise<void>;
   abort: () => void;
   /** 文档切换时由调用方触发：清 selection，contextMode 不变。 */
   onDocChanged: (docId: string | null) => void;
@@ -173,7 +227,102 @@ function updateThread(
 
 export const useChatStore = create<ChatState>()(
   persist(
-    (set, get) => ({
+    (set, get) => {
+      /**
+       * 流式核心：假设目标 assistant 消息已存在于 thread 中且为 streaming 态，
+       * 这里负责建立 AbortController、推进流、写回 delta/reasoning/done/error，
+       * 最后复位 isStreaming。被 send / regenerate / editAndResend 共用。
+       */
+      const runStream = async (params: {
+        profile: LlmProfile;
+        docKey: string;
+        threadId: string;
+        llmMessages: LlmMessage[];
+        contextMode: ContextMode;
+        currentPage: number | null;
+        selection: string | null;
+        assistantId: string;
+        /** send 路径专用：发送后把 'selection' 上下文回落到 'page'。 */
+        resetSelectionContext?: boolean;
+      }) => {
+        const { profile, docKey, threadId, llmMessages, contextMode, currentPage, selection, assistantId } =
+          params;
+
+        const ac = new AbortController();
+        set({
+          isStreaming: true,
+          abortController: ac,
+          currentStreamRef: { docId: docKey, threadId, assistantId },
+        });
+
+        // 闭包捕获 (docKey, threadId, assistantId)：流式过程中即使用户切了
+        // tab / 切了文档，delta 也精准写回原 thread，不会污染新 tab。
+        const writeAssistant = (mut: (m: ChatMessage) => ChatMessage) =>
+          get().mutateMessage(docKey, threadId, assistantId, mut);
+
+        let settled: 'done' | 'error' | null = null;
+        await streamChat(
+          {
+            profile,
+            messages: llmMessages,
+            docId: docKey === NO_DOC_KEY ? null : docKey,
+            contextMode,
+            currentPage,
+            selection,
+          },
+          {
+            signal: ac.signal,
+            onDelta: (chunk) => writeAssistant((m) => ({ ...m, content: m.content + chunk })),
+            onReasoning: (chunk) =>
+              writeAssistant((m) => ({ ...m, reasoning: (m.reasoning ?? '') + chunk })),
+            onDone: (meta) => {
+              settled = 'done';
+              const u = meta?.usage as
+                | {
+                    prompt_tokens?: number;
+                    completion_tokens?: number;
+                    total_tokens?: number;
+                    cached_tokens?: number | null;
+                  }
+                | undefined;
+              const usage = u
+                ? {
+                    promptTokens: u.prompt_tokens ?? 0,
+                    completionTokens: u.completion_tokens ?? 0,
+                    totalTokens: u.total_tokens ?? 0,
+                    cachedTokens: u.cached_tokens ?? null,
+                  }
+                : undefined;
+              writeAssistant((m) => ({ ...m, status: 'done', ...(usage ? { usage } : {}) }));
+            },
+            onError: (errText) => {
+              settled = 'error';
+              writeAssistant((m) => ({
+                ...m,
+                status: 'error',
+                content: m.content + (m.content ? '\n\n' : '') + `[error] ${errText}`,
+              }));
+            },
+          },
+        );
+
+        if (settled === null) {
+          const tail = ac.signal.aborted ? '（已停止）' : '';
+          writeAssistant((m) => ({ ...m, status: 'done', content: m.content + tail }));
+        }
+        const fallback =
+          params.resetSelectionContext && contextMode === 'selection'
+            ? { contextMode: 'page' as ContextMode }
+            : {};
+        set({
+          isStreaming: false,
+          abortController: null,
+          currentStreamRef: null,
+          ...fallback,
+        });
+      };
+
+      return {
       threadsByDoc: {},
       activeThreadByDoc: {},
       contextMode: 'full',
@@ -344,36 +493,16 @@ export const useChatStore = create<ChatState>()(
         // 历史从 *this thread* 取，不会跨 thread。
         const priorThread = (get().threadsByDoc[docKey] ?? []).find((t) => t.id === threadId);
         const priorMessages = priorThread?.messages ?? [];
-        const filteredPrior = priorMessages.filter(
-          (m) => m.status !== 'error' && m.role !== 'system' && !m.excludeFromContext,
-        );
 
         // 图片轮数裁剪：以图片所在 user 轮为第 1 轮，超过 imageInfoMaxTurns 后
         // 历史图片替换为占位文本（保留文字），避免多轮重复传图浪费 token。
         // maxTurns=0 表示不限；新发出的这条消息永远带图。
         const maxTurns = get().imageInfoMaxTurns;
-        const IMAGE_PLACEHOLDER = '[图片已省略：超出图片保留轮数]';
-        const historicUserTurns = filteredPrior.filter((m) => m.role === 'user').length;
-        const currentTurn = historicUserTurns + 1;
-        let userTurnSeen = 0;
-
-        const messages = filteredPrior
-          .map((m) => {
-            if (m.role === 'user') userTurnSeen += 1;
-            const base = { role: m.role, content: m.content };
-            if (!m.images?.length) return base;
-            const keep = maxTurns === 0 || currentTurn - userTurnSeen + 1 <= maxTurns;
-            if (keep) return { ...base, images: m.images };
-            return {
-              ...base,
-              content: m.content ? `${m.content}\n\n${IMAGE_PLACEHOLDER}` : IMAGE_PLACEHOLDER,
-            };
-          })
-          .concat({
-            role: 'user',
-            content: trimmed,
-            ...(images.length ? { images } : {}),
-          });
+        const messages = buildLlmMessages(priorMessages, maxTurns).concat({
+          role: 'user',
+          content: trimmed,
+          ...(images.length ? { images } : {}),
+        });
 
         const assistantMsg: ChatMessage = {
           id: newId(),
@@ -383,68 +512,165 @@ export const useChatStore = create<ChatState>()(
           status: 'streaming',
         };
 
-        const ac = new AbortController();
-        set((s) => ({
-          ...updateThread(s, docKey, threadId, (t) => ({
+        set((s) =>
+          updateThread(s, docKey, threadId, (t) => ({
             ...t,
             messages: fifoAppend(t.messages, userMsg, assistantMsg),
             updatedAt: Date.now(),
             title: t.title === '新对话' ? deriveTitle(userMsg.content) : t.title,
           })),
-          isStreaming: true,
-          abortController: ac,
-          currentStreamRef: { docId: docKey, threadId, assistantId: assistantMsg.id },
-        }));
-
-        // 闭包里捕获 (docKey, threadId, assistantMsg.id)：流式过程中即使
-        // 用户切了 tab / 切了文档，delta 也精准写回原 thread，不会污染新 tab。
-        const writeAssistant = (mut: (m: ChatMessage) => ChatMessage) =>
-          get().mutateMessage(docKey, threadId, assistantMsg.id, mut);
-
-        let settled: 'done' | 'error' | null = null;
-        await streamChat(
-          {
-            profile,
-            messages,
-            docId: docKey === NO_DOC_KEY ? null : docKey,
-            contextMode,
-            currentPage,
-            selection: selection?.text ?? null,
-          },
-          {
-            signal: ac.signal,
-            onDelta: (chunk) =>
-              writeAssistant((m) => ({ ...m, content: m.content + chunk })),
-            onReasoning: (chunk) =>
-              writeAssistant((m) => ({ ...m, reasoning: (m.reasoning ?? '') + chunk })),
-            onDone: () => {
-              settled = 'done';
-              writeAssistant((m) => ({ ...m, status: 'done' }));
-            },
-            onError: (errText) => {
-              settled = 'error';
-              writeAssistant((m) => ({
-                ...m,
-                status: 'error',
-                content: m.content + (m.content ? '\n\n' : '') + `[error] ${errText}`,
-              }));
-            },
-          },
         );
 
-        if (settled === null) {
-          const tail = ac.signal.aborted ? '（已停止）' : '';
-          writeAssistant((m) => ({ ...m, status: 'done', content: m.content + tail }));
-        }
-        const fallback = contextMode === 'selection' ? { contextMode: 'page' as ContextMode } : {};
-        set({
-          isStreaming: false,
-          abortController: null,
-          currentStreamRef: null,
-          ...fallback,
+        await runStream({
+          profile,
+          docKey,
+          threadId,
+          llmMessages: messages,
+          contextMode,
+          currentPage,
+          selection: selection?.text ?? null,
+          assistantId: assistantMsg.id,
+          resetSelectionContext: true,
         });
       },
-    }),
+
+      async regenerate(docId, threadId, assistantId) {
+        if (get().isStreaming) return;
+
+        const thread = (get().threadsByDoc[docId] ?? []).find((t) => t.id === threadId);
+        if (!thread) return;
+        const idx = thread.messages.findIndex((m) => m.id === assistantId);
+        if (idx === -1 || thread.messages[idx].role !== 'assistant') return;
+
+        const settings = useSettingsStore.getState();
+        const profile = settings.profiles.find((p) => p.id === settings.activeProfileId);
+
+        // 取该 assistant 之前的历史（不含它自身及其后的消息）。
+        const history = thread.messages.slice(0, idx);
+        if (!history.some((m) => m.role === 'user')) return; // 没有可重发的 user 轮
+
+        if (!profile) {
+          // 没有 profile：把该条原地标记为错误。
+          get().mutateMessage(docId, threadId, assistantId, (m) => ({
+            ...m,
+            status: 'error',
+            content: '未配置活跃 LLM Profile，请先在设置中选择一个。',
+          }));
+          return;
+        }
+
+        const maxTurns = get().imageInfoMaxTurns;
+        const llmMessages = buildLlmMessages(history, maxTurns);
+        const ctx = contextFromLastUser(history, get().contextMode);
+
+        // 删掉该 assistant 及其后的所有消息，重建一条空 streaming assistant。
+        const assistantMsg: ChatMessage = {
+          id: newId(),
+          role: 'assistant',
+          content: '',
+          createdAt: Date.now(),
+          status: 'streaming',
+        };
+        set((s) =>
+          updateThread(s, docId, threadId, (t) => ({
+            ...t,
+            messages: [...t.messages.slice(0, idx), assistantMsg],
+            updatedAt: Date.now(),
+          })),
+        );
+
+        await runStream({
+          profile,
+          docKey: docId,
+          threadId,
+          llmMessages,
+          contextMode: ctx.contextMode,
+          currentPage: ctx.currentPage,
+          selection: ctx.selection,
+          assistantId: assistantMsg.id,
+        });
+      },
+
+      async editAndResend(docId, threadId, userMsgId, newText) {
+        if (get().isStreaming) return;
+        const trimmed = newText.trim();
+
+        const thread = (get().threadsByDoc[docId] ?? []).find((t) => t.id === threadId);
+        if (!thread) return;
+        const idx = thread.messages.findIndex((m) => m.id === userMsgId);
+        if (idx === -1 || thread.messages[idx].role !== 'user') return;
+
+        const original = thread.messages[idx];
+        const keptImages = original.images;
+        // 纯文本被清空且无图片：拒绝，避免发出空消息。
+        if (!trimmed && !keptImages?.length) return;
+
+        const settings = useSettingsStore.getState();
+        const profile = settings.profiles.find((p) => p.id === settings.activeProfileId);
+
+        const editedUser: ChatMessage = {
+          ...original,
+          content: trimmed,
+          createdAt: Date.now(),
+          status: 'done',
+        };
+
+        if (!profile) {
+          const errMsg: ChatMessage = {
+            id: newId(),
+            role: 'assistant',
+            content: '未配置活跃 LLM Profile，请先在设置中选择一个。',
+            createdAt: Date.now(),
+            status: 'error',
+          };
+          set((s) =>
+            updateThread(s, docId, threadId, (t) => ({
+              ...t,
+              messages: [...t.messages.slice(0, idx), editedUser, errMsg],
+              updatedAt: Date.now(),
+            })),
+          );
+          return;
+        }
+
+        // 上下文沿用被编辑消息自身记录的 mode/page/selection。
+        const history = thread.messages.slice(0, idx);
+        const maxTurns = get().imageInfoMaxTurns;
+        const llmMessages = buildLlmMessages(history, maxTurns).concat({
+          role: 'user',
+          content: trimmed,
+          ...(keptImages?.length ? { images: keptImages } : {}),
+        });
+
+        const assistantMsg: ChatMessage = {
+          id: newId(),
+          role: 'assistant',
+          content: '',
+          createdAt: Date.now(),
+          status: 'streaming',
+        };
+        // 用编辑后的 user 消息替换原消息，删除其后所有消息，追加新 assistant。
+        set((s) =>
+          updateThread(s, docId, threadId, (t) => ({
+            ...t,
+            messages: [...t.messages.slice(0, idx), editedUser, assistantMsg],
+            updatedAt: Date.now(),
+          })),
+        );
+
+        await runStream({
+          profile,
+          docKey: docId,
+          threadId,
+          llmMessages,
+          contextMode: editedUser.contextMode ?? get().contextMode,
+          currentPage: editedUser.pageRef ?? null,
+          selection: editedUser.selectionRef ?? null,
+          assistantId: assistantMsg.id,
+        });
+      },
+    };
+    },
     {
       name: 'lv:chat',
       version: 2,

@@ -32,6 +32,9 @@ class LlmConfig(BaseModel):
     # 可选：该 profile 下可快速切换的候选模型名列表（应含当前 model）。
     # 仅供前端模型选择器与 .env 持久化使用；chat/codex 调用忽略此字段。
     models: list[str] | None = None
+    # 可选：模型上下文窗口大小（tokens）。仅供前端「上下文用量」估算条使用，
+    # chat/codex 调用忽略此字段。
+    context_window: int | None = None
     # --- Codex (Responses API) 扩展字段 ---
     # 全部可选且带默认值，确保既有 openai profile 不受影响（向后兼容）。
     api_type: Literal["openai", "codex"] = "openai"

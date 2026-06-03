@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useChatStore } from '@/stores/useChatStore';
 import { cn } from '@/lib/cn';
 import { ContextToggle } from './ContextToggle';
+import { ContextMeter } from './ContextMeter';
 
 /** 单张图片上限 10 MiB，避免 data URL 撑爆请求体 / localStorage。 */
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -197,6 +198,8 @@ export function ChatInput() {
           {isStreaming ? <Square size={14} /> : <Send size={14} />}
         </button>
       </div>
+
+      <ContextMeter />
     </div>
   );
 }

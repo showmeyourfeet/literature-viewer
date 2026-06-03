@@ -4,7 +4,15 @@ import type { ChatMessage } from '@/types';
 import { MessageBubble } from './MessageBubble';
 import { useChatStore } from '@/stores/useChatStore';
 
-export function MessageList({ messages }: { messages: ChatMessage[] }) {
+export function MessageList({
+  messages,
+  docId,
+  threadId,
+}: {
+  messages: ChatMessage[];
+  docId: string;
+  threadId: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -21,7 +29,7 @@ export function MessageList({ messages }: { messages: ChatMessage[] }) {
     <div ref={ref} className="flex-1 overflow-y-auto">
       <div className="divide-y divide-ink-100">
         {messages.map((m) => (
-          <MessageBubble key={m.id} message={m} />
+          <MessageBubble key={m.id} message={m} docId={docId} threadId={threadId} />
         ))}
       </div>
     </div>

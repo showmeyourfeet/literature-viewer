@@ -74,6 +74,7 @@ export function LlmProfileForm({ profile, onChange }: Props) {
     !sameModels(draft, profile) ||
     draft.temperature !== profile.temperature ||
     (draft.maxTokens ?? null) !== (profile.maxTokens ?? null) ||
+    (draft.contextWindow ?? null) !== (profile.contextWindow ?? null) ||
     (draft.apiType ?? 'openai') !== (profile.apiType ?? 'openai') ||
     (draft.reasoningSummary ?? null) !== (profile.reasoningSummary ?? null) ||
     (draft.instructions ?? null) !== (profile.instructions ?? null);
@@ -381,6 +382,19 @@ export function LlmProfileForm({ profile, onChange }: Props) {
           />
         </Row>
       </div>
+
+      <Row label="Context window（上下文窗口，用于聊天用量估算条）">
+        <input
+          type="number"
+          min={0}
+          value={draft.contextWindow ?? ''}
+          onChange={(e) =>
+            patch('contextWindow', e.target.value === '' ? null : Number(e.target.value))
+          }
+          placeholder="如 128000 / 1000000；留空按 128k 估算"
+          className={inputCls}
+        />
+      </Row>
 
       {isCodex && (
         <>

@@ -151,6 +151,14 @@ def _normalize_profile(raw: dict, index: int = 0) -> dict | None:
     instructions = raw.get("instructions")
     instructions = str(instructions) if instructions not in (None, "") else None
 
+    context_window = raw.get("context_window", raw.get("contextWindow"))
+    try:
+        context_window = int(context_window) if context_window not in (None, "") else None
+    except (TypeError, ValueError):
+        context_window = None
+    if context_window is not None and context_window <= 0:
+        context_window = None
+
     return {
         "id": str(raw.get("id") or f"env-{_slug(name)}"),
         "name": name,
@@ -167,6 +175,7 @@ def _normalize_profile(raw: dict, index: int = 0) -> dict | None:
         "reasoning_effort": reasoning_effort,
         "reasoning_summary": reasoning_summary,
         "instructions": instructions,
+        "context_window": context_window,
     }
 
 

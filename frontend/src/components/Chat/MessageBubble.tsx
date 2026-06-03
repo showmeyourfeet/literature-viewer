@@ -1,14 +1,51 @@
-import { Bot, Copy, RotateCcw, User } from 'lucide-react';
+import { Bot, Check, Copy, Pencil, RotateCcw, User, X } from 'lucide-react';
 import type { ChatMessage } from '@/types';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { cn } from '@/lib/cn';
 import { useState } from 'react';
+import { useChatStore } from '@/stores/useChatStore';
 
-export function MessageBubble({ message }: { message: ChatMessage }) {
+export function MessageBubble({
+  message,
+  docId,
+  threadId,
+}: {
+  message: ChatMessage;
+  docId: string;
+  threadId: string;
+}) {
   const isUser = message.role === 'user';
   const isError = message.status === 'error';
   const isStreaming = message.status === 'streaming';
   const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(message.content);
+
+  const busy = useChatStore((s) => s.isStreaming);
+  const regenerate = useChatStore((s) => s.regenerate);
+  const editAndResend = useChatStore((s) => s.editAndResend);
+
+  function startEdit() {
+    setDraft(message.content);
+    setEditing(true);
+  }
+
+  function cancelEdit() {
+    setEditing(false);
+    setDraft(message.content);
+  }
+
+  function saveEdit() {
+    const next = draft.trim();
+    // 无改动且无图片时直接退出，避免无谓重发。
+    if (next === message.content.trim()) {
+      setEditing(false);
+      return;
+    }
+    if (!next && !message.images?.length) return;
+    setEditing(false);
+    void editAndResend(docId, threadId, message.id, next);
+  }
 
   return (
     <div
@@ -89,35 +126,91 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
             </div>
           </details>
         )}
-        <div className="relative">
-          <MarkdownRenderer content={message.content} />
-          {/* 流式中：在 assistant 气泡末尾追加一个脉冲光标，提示正在写入 */}
-          {isStreaming && !isUser && (
-            <span
-              aria-hidden
-              className="ml-0.5 inline-block h-3.5 w-[3px] -mb-[2px] animate-pulse bg-ink-500 align-baseline"
+        {editing ? (
+          <div className="lv-fade-in-up">
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  saveEdit();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  cancelEdit();
+                }
+              }}
+              autoFocus
+              rows={Math.min(10, Math.max(2, draft.split('\n').length))}
+              className="w-full resize-y rounded-lg border border-ink-200 bg-paper px-3 py-2 text-[14px] leading-6 text-ink-800 outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
             />
-          )}
-        </div>
-        <div className="mt-2 flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
-          <BubbleAction
-            onClick={() => {
-              if (!message.content) return;
-              navigator.clipboard.writeText(message.content);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1000);
-            }}
-          >
-            <Copy size={12} />
-            {copied ? 'Copied' : 'Copy'}
-          </BubbleAction>
-          {!isUser && (
-            <BubbleAction onClick={() => undefined}>
-              <RotateCcw size={12} />
-              Regenerate
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={saveEdit}
+                disabled={busy}
+                className={cn(
+                  'flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-[12px] font-medium text-paper transition hover:bg-accent-600',
+                  busy && 'opacity-40',
+                )}
+              >
+                <Check size={12} />
+                发送
+              </button>
+              <button
+                type="button"
+                onClick={cancelEdit}
+                className="flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] text-ink-500 hover:bg-ink-100 hover:text-ink-700"
+              >
+                <X size={12} />
+                取消
+              </button>
+              <span className="ml-auto text-[11px] text-ink-400">Ctrl+Enter 发送 · Esc 取消</span>
+            </div>
+          </div>
+        ) : (
+          <div className="relative">
+            <MarkdownRenderer content={message.content} />
+            {/* 流式中：在 assistant 气泡末尾追加一个脉冲光标，提示正在写入 */}
+            {isStreaming && !isUser && (
+              <span
+                aria-hidden
+                className="ml-0.5 inline-block h-3.5 w-[3px] -mb-[2px] animate-pulse bg-ink-500 align-baseline"
+              />
+            )}
+          </div>
+        )}
+        {!editing && (
+          <div className="mt-2 flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
+            <BubbleAction
+              onClick={() => {
+                if (!message.content) return;
+                navigator.clipboard.writeText(message.content);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1000);
+              }}
+            >
+              <Copy size={12} />
+              {copied ? 'Copied' : 'Copy'}
             </BubbleAction>
-          )}
-        </div>
+            {isUser && (
+              <BubbleAction onClick={startEdit} disabled={busy} title="修改并重新发送">
+                <Pencil size={12} />
+                Edit
+              </BubbleAction>
+            )}
+            {!isUser && (
+              <BubbleAction
+                onClick={() => void regenerate(docId, threadId, message.id)}
+                disabled={busy || isStreaming}
+                title="重新生成回复"
+              >
+                <RotateCcw size={12} />
+                Regenerate
+              </BubbleAction>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -126,15 +219,24 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
 function BubbleAction({
   children,
   onClick,
+  disabled,
+  title,
 }: {
   children: React.ReactNode;
   onClick: () => void;
+  disabled?: boolean;
+  title?: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-500 hover:bg-ink-100 hover:text-ink-700"
+      disabled={disabled}
+      title={title}
+      className={cn(
+        'flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-500 hover:bg-ink-100 hover:text-ink-700',
+        disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-ink-500',
+      )}
     >
       {children}
     </button>

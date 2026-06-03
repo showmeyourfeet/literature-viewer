@@ -105,6 +105,88 @@ def _scrub(text: str, secret: str | None) -> str:
     return text.replace(secret, "***")
 
 
+def _usage_to_dict(usage: object) -> dict:
+    """把 SDK 的 usage 对象归一化为统一形状。
+
+    返回 ``{prompt_tokens, completion_tokens, total_tokens, cached_tokens}``：
+
+    - 兼容 pydantic 模型（OpenAI SDK）与普通对象/字典；
+    - ``total_tokens`` 缺失时用 prompt + completion 兜底；
+    - ``cached_tokens`` 表示命中前缀缓存的输入 token：OpenAI 走嵌套
+      ``prompt_tokens_details.cached_tokens``，DeepSeek 走顶层
+      ``prompt_cache_hit_tokens``；两者都拿不到时为 ``None``（前端显示 nan）。
+    """
+    data = _coerce_usage(usage)
+
+    def _get(name: str) -> int:
+        value = data.get(name)
+        try:
+            return int(value) if value is not None else 0
+        except (TypeError, ValueError):
+            return 0
+
+    prompt = _get("prompt_tokens")
+    completion = _get("completion_tokens")
+    total = _get("total_tokens") or (prompt + completion)
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total,
+        "cached_tokens": _extract_cached_tokens(data),
+    }
+
+
+def _coerce_usage(usage: object) -> dict:
+    """把 usage 对象统一转成 dict（pydantic ``model_dump`` 优先，其次原始 dict，
+    最后退化为按已知属性名手取）。"""
+    if isinstance(usage, dict):
+        return usage
+    if hasattr(usage, "model_dump"):
+        try:
+            return usage.model_dump()
+        except Exception:
+            pass
+    return {
+        "prompt_tokens": getattr(usage, "prompt_tokens", None),
+        "completion_tokens": getattr(usage, "completion_tokens", None),
+        "total_tokens": getattr(usage, "total_tokens", None),
+        "prompt_tokens_details": getattr(usage, "prompt_tokens_details", None),
+        "prompt_cache_hit_tokens": getattr(usage, "prompt_cache_hit_tokens", None),
+    }
+
+
+def _extract_cached_tokens(data: dict) -> int | None:
+    """从归一化 usage dict 中取「命中缓存的输入 token」；取不到返回 ``None``。
+
+    覆盖两类供应商约定：
+    - OpenAI 兼容：``prompt_tokens_details.cached_tokens``（可能是 dict 或对象）；
+    - DeepSeek：顶层 ``prompt_cache_hit_tokens``。
+    """
+    details = data.get("prompt_tokens_details")
+    if isinstance(details, dict):
+        cached = details.get("cached_tokens")
+        if cached is not None:
+            try:
+                return int(cached)
+            except (TypeError, ValueError):
+                pass
+    elif details is not None:
+        cached = getattr(details, "cached_tokens", None)
+        if cached is not None:
+            try:
+                return int(cached)
+            except (TypeError, ValueError):
+                pass
+
+    deepseek = data.get("prompt_cache_hit_tokens")
+    if deepseek is not None:
+        try:
+            return int(deepseek)
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
 # --- 公共 API ---------------------------------------------------------------
 
 
@@ -125,11 +207,16 @@ def make_client(cfg: LlmConfig) -> "OpenAI":
 def stream_chat(
     cfg: LlmConfig,
     messages: list[dict] | list[ChatMessage],
+    usage_sink: dict | None = None,
 ) -> Iterator[str]:
     """同步生成器：流式调用 chat completions，逐 chunk yield ``delta.content``。
 
     - 空 delta（如首块的 role 标记、心跳）会被略过；
     - 不在此处捕获 ``APIError``：路由层负责翻译为 SSE ``event: error``。
+    - 若传入 ``usage_sink``，会请求上游在末块返回 token 用量
+      （``stream_options.include_usage``），并把归一化后的 ``{prompt_tokens,
+      completion_tokens, total_tokens}`` 写入该 dict。个别网关不支持该选项时
+      自动回退为不带 usage 的请求，不影响正文流式。
     """
     client = make_client(cfg)
     payload = _normalize_messages(messages)
@@ -149,8 +236,24 @@ def stream_chat(
     if cfg.max_tokens is not None:
         create_kwargs["max_tokens"] = cfg.max_tokens
 
-    stream = client.chat.completions.create(**create_kwargs)
+    if usage_sink is not None:
+        # OpenAI 规范字段：末块返回 usage。Aliyun/DashScope、DeepSeek、OpenAI 均支持；
+        # 个别老网关会 400，下面捕获后去掉该选项重试一次。
+        try:
+            stream = client.chat.completions.create(
+                **create_kwargs, stream_options={"include_usage": True}
+            )
+        except Exception:
+            stream = client.chat.completions.create(**create_kwargs)
+    else:
+        stream = client.chat.completions.create(**create_kwargs)
+
     for chunk in stream:
+        # usage 一般在最后一个 choices 为空的块里返回。
+        if usage_sink is not None:
+            usage = getattr(chunk, "usage", None)
+            if usage is not None:
+                usage_sink.update(_usage_to_dict(usage))
         try:
             delta = chunk.choices[0].delta.content
         except (AttributeError, IndexError):

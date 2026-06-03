@@ -88,10 +88,11 @@ async def _stream_messages(
     - ``APIError`` 与其它异常一律翻译为 ``event: error``。
     """
     scrub = _make_scrubber(llm_cfg.api_key)
+    usage: dict = {}
     try:
         disconnected = False
         if getattr(llm_cfg, "api_type", "openai") == "codex":
-            for kind, text in codex_service.stream_chat(llm_cfg, messages):
+            for kind, text in codex_service.stream_chat(llm_cfg, messages, usage):
                 if await request.is_disconnected():
                     disconnected = True
                     break
@@ -100,13 +101,16 @@ async def _stream_messages(
                 else:  # "output"
                     yield sse_event("delta", {"content": text})
         else:
-            for delta in llm_service.stream_chat(llm_cfg, messages):
+            for delta in llm_service.stream_chat(llm_cfg, messages, usage):
                 if await request.is_disconnected():
                     disconnected = True
                     break
                 yield sse_event("delta", {"content": delta})
         if not disconnected:
-            yield sse_event("done", {"finish_reason": "stop", **meta})
+            done_payload = {"finish_reason": "stop", **meta}
+            if usage:
+                done_payload["usage"] = usage
+            yield sse_event("done", done_payload)
     except APIError as e:  # SDK 抛出的 API 层错误
         yield sse_event("error", {"message": scrub(str(e))})
     except Exception as e:  # 网络 / 解析 / 配置 等其它异常

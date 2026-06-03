@@ -27,6 +27,20 @@ export interface ChatMessage {
   /** user 消息附带的图片（data URL / http(s) URL）。多模态模型会消费。 */
   images?: string[];
   /**
+   * 本轮 LLM 返回的 token 用量（仅 assistant 消息、且上游回报时才有）。
+   * 字段与 OpenAI Chat Completions `usage` 对齐；Codex（Responses API）的
+   * input/output tokens 已在后端归一化为同名字段。
+   * `cachedTokens` 为命中前缀缓存的输入 token（OpenAI 的
+   * prompt_tokens_details.cached_tokens / DeepSeek 的 prompt_cache_hit_tokens /
+   * Codex 的 input_tokens_details.cached_tokens）；上游不回报时为 null。
+   */
+  usage?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    cachedTokens: number | null;
+  };
+  /**
    * 仅作前端展示、不参与后续对话上下文的消息。
    * 划词「翻译」这类一次性问答：结果留在界面给用户看，但下一轮普通对话
    * 组装 LLM 历史时会跳过它，避免无谓地反复发给模型。
@@ -61,6 +75,11 @@ export interface LlmProfile {
   extraHeaders?: Record<string, string>;
   /** 该 profile 下可快速切换的候选模型名（应包含当前 model）。 */
   models?: string[];
+  /**
+   * 模型上下文窗口大小（tokens）。仅用于聊天界面的「上下文用量」估算条；
+   * 不参与请求体。未设置时前端按一个保守默认值（128K）展示。
+   */
+  contextWindow?: number | null;
   /** 接口类型：'openai' = Chat Completions 兼容（默认）；'codex' = Responses API。 */
   apiType?: 'openai' | 'codex';
   /** 仅 codex：推理强度；null = 不指定。 */

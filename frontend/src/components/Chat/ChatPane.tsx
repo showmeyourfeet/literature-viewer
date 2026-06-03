@@ -54,7 +54,7 @@ export function ChatPane() {
 
   return (
     <div className="flex h-full flex-col bg-paper">
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-ink-100 bg-paper/80 px-4 backdrop-blur">
+      <header className="relative z-30 flex h-11 shrink-0 items-center gap-2 border-b border-ink-100 bg-paper/80 px-4 backdrop-blur">
         <div className="grid h-6 w-6 place-items-center rounded-md bg-gradient-to-br from-accent to-accent-600 text-[11px] font-semibold text-paper shadow-sm">
           AI
         </div>
@@ -76,7 +76,7 @@ export function ChatPane() {
         </div>
       </header>
       {docId && <ChatTabs docId={docId} />}
-      <MessageList messages={messages} />
+      <MessageList messages={messages} docId={docId ?? ''} threadId={activeId ?? ''} />
       <ChatInput />
     </div>
   );

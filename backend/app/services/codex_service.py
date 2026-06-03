@@ -78,6 +78,42 @@ def _scrub(text: str, secret: str | None) -> str:
     return text.replace(secret, "***")
 
 
+def _usage_to_dict(usage: dict) -> dict:
+    """把 Responses API 的 usage 归一化为统一形状。
+
+    Responses API 用 ``input_tokens`` / ``output_tokens`` / ``total_tokens``，
+    缓存命中走 ``input_tokens_details.cached_tokens``（见 mini_codex.py 的
+    ``extract_token_usage``）。这里映射为与 Chat Completions 一致的字段名，
+    便于前端统一消费：``{prompt_tokens, completion_tokens, total_tokens,
+    cached_tokens}``。
+    """
+    def _get(name: str) -> int:
+        value = usage.get(name)
+        try:
+            return int(value) if value is not None else 0
+        except (TypeError, ValueError):
+            return 0
+
+    prompt = _get("input_tokens")
+    completion = _get("output_tokens")
+    total = _get("total_tokens") or (prompt + completion)
+
+    cached_tokens: int | None = None
+    details = usage.get("input_tokens_details")
+    if isinstance(details, dict) and details.get("cached_tokens") is not None:
+        try:
+            cached_tokens = int(details["cached_tokens"])
+        except (TypeError, ValueError):
+            cached_tokens = None
+
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total,
+        "cached_tokens": cached_tokens,
+    }
+
+
 # 常见网关 5xx 状态码的简短中文描述；其它码回退到通用文案。
 _STATUS_HINTS = {
     502: "上游网关错误（Bad Gateway）",
@@ -229,6 +265,7 @@ def _headers(cfg: LlmConfig) -> dict[str, str]:
 def stream_chat(
     cfg: LlmConfig,
     messages: list[dict] | list[ChatMessage],
+    usage_sink: dict | None = None,
 ) -> Iterator[tuple[str, str]]:
     """同步生成器：流式调用 Responses API，逐增量 yield ``(kind, text)``。
 
@@ -240,6 +277,9 @@ def stream_chat(
     不在此处捕获异常：网络/HTTP/解析错误向上抛，由路由层翻译为
     SSE ``event: error``。``response.failed`` / ``response.incomplete`` 会被
     翻译为 :class:`RuntimeError`。
+
+    若传入 ``usage_sink``，从 ``response.completed`` 事件里提取 token 用量并
+    归一化写入（Responses API 用 ``input_tokens`` / ``output_tokens``）。
     """
     input_items, instructions = _build_input_and_instructions(cfg, messages)
     body = _build_request_body(cfg, input_items, instructions)
@@ -279,6 +319,10 @@ def stream_chat(
                     if delta:
                         yield ("output", delta)
                 elif kind == "response.completed":
+                    if usage_sink is not None:
+                        usage = (event.get("response") or {}).get("usage")
+                        if usage:
+                            usage_sink.update(_usage_to_dict(usage))
                     break
                 elif kind in ("response.failed", "response.incomplete"):
                     raise RuntimeError(
