@@ -362,3 +362,73 @@ def build_quick_action(
         ChatMessage(role="user", content=user_content),
     ]
     return messages, {"action": req.action}
+
+
+# 一键归档：让模型把整段对话整理成详尽、忠实、不省略细节的复盘笔记。
+_ARCHIVE_SYSTEM = (
+    "你是一名严谨的科研助理。下面是「我」与另一个 AI 围绕一篇论文（或某个主题）"
+    "进行的多轮对话记录。请把它整理成一份**详尽、忠实**的 Markdown 复盘笔记，"
+    "供我日后回顾。要求：\n"
+    "1. 全面覆盖对话中出现的所有要点、结论、定义、推导、数据、公式、代码与术语，"
+    "**不要随意省略或过度压缩细节**；宁可写长也不要丢信息。\n"
+    "2. 按讨论的主题/脉络组织成层次清晰的小节，而不是简单复述「一问一答」。\n"
+    "3. 数学公式用 $...$ / $$...$$ 原样保留 LaTeX；代码放进代码块。\n"
+    "4. 只能基于对话已有内容整理，**不得编造**对话中没有的事实；若某处对话本身"
+    "存在不确定或未解决的问题，单列「待澄清 / 开放问题」小节如实记录。\n"
+    "5. 全程使用简体中文（专有名词、公式、代码除外）。\n"
+    "建议结构：一句话概述 → 背景/目标 → 按主题分节的详细要点 → 关键结论 → "
+    "待澄清 / 开放问题（如有）。直接输出 Markdown 正文，不要加额外的解释或寒暄。"
+)
+
+# 渲染对话记录时各角色的中文标签。
+_ARCHIVE_ROLE_LABEL = {"user": "我", "assistant": "AI"}
+
+
+def render_transcript(messages: list[ChatMessage]) -> str:
+    """把对话消息渲染成可读的纯文本记录，供归档总结 prompt 使用。
+
+    - 仅保留 ``user`` / ``assistant`` 且去空白后非空的消息；``system`` 消息跳过
+      （它属于上下文注入，不是真实对话内容）。
+    - 每条消息以「## 第 N 条 · 我 / AI」分隔，便于模型识别轮次与发言人。
+
+    注：后端 ``ChatMessage`` 不带 ``status`` 字段；错误消息由前端在发送前过滤。
+    """
+    blocks: list[str] = []
+    turn = 0
+    for m in messages:
+        if m.role not in ("user", "assistant"):
+            continue
+        content = m.content.strip()
+        if not content:
+            continue
+        turn += 1
+        label = _ARCHIVE_ROLE_LABEL.get(m.role, m.role)
+        blocks.append(f"## 第 {turn} 条 · {label}\n\n{content}")
+    return "\n\n".join(blocks)
+
+
+def build_archive(
+    messages: list[ChatMessage],
+    doc_title: str | None = None,
+    thread_title: str | None = None,
+) -> list[ChatMessage]:
+    """构造「一键归档」用的两条消息（system + user）。
+
+    把整段对话渲染成记录文本拼进 user 消息，交给模型整理成复盘笔记。
+    纯函数：不读时间/环境，便于单测。
+    """
+    transcript = render_transcript(messages)
+    header_lines = []
+    if doc_title:
+        header_lines.append(f"文档：《{doc_title}》")
+    if thread_title:
+        header_lines.append(f"对话主题：{thread_title}")
+    header = ("\n".join(header_lines) + "\n\n") if header_lines else ""
+
+    user_content = (
+        f"{header}以下是需要归档整理的完整对话记录：\n\n{transcript}"
+    )
+    return [
+        ChatMessage(role="system", content=_ARCHIVE_SYSTEM),
+        ChatMessage(role="user", content=user_content),
+    ]

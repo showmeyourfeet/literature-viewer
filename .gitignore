@@ -20,6 +20,7 @@ frontend/.vite/
 .dev/
 backend/storage/*
 !backend/storage/.gitkeep
+backend/archives/
 
 # ---------- 早期参考实现（含 143MB 的旧 node_modules）----------
 references/

@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ImageOff, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Archive, Check, ImageOff, Loader2, MoreHorizontal, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { MessageList } from './MessageList';
 import { ChatInput } from './ChatInput';
 import { ChatTabs } from './ChatTabs';
 import { useChatStore } from '@/stores/useChatStore';
 import { useDocumentStore } from '@/stores/useDocumentStore';
+import { useSettingsStore } from '@/stores/useSettingsStore';
+import { archiveConversation, describeApiError } from '@/lib/api';
+import type { ChatMessage } from '@/types';
 import { cn } from '@/lib/cn';
 
 export function ChatPane() {
@@ -64,6 +67,11 @@ export function ChatPane() {
           </div>
         </div>
         <div className="ml-auto flex items-center gap-1 text-ink-500">
+          <ArchiveButton
+            messages={messages}
+            docTitle={currentDoc?.title ?? currentDoc?.name ?? null}
+            threadTitle={activeThread?.title ?? null}
+          />
           <button
             type="button"
             onClick={() => docId && activeId && clear(docId, activeId)}
@@ -79,6 +87,64 @@ export function ChatPane() {
       <MessageList messages={messages} docId={docId ?? ''} threadId={activeId ?? ''} />
       <ChatInput />
     </div>
+  );
+}
+
+/** 一键归档按钮：把当前对话发给后端，由 LLM 整理成详尽笔记并落盘。 */
+function ArchiveButton({
+  messages,
+  docTitle,
+  threadTitle,
+}: {
+  messages: ChatMessage[];
+  docTitle: string | null;
+  threadTitle: string | null;
+}) {
+  const [busy, setBusy] = useState(false);
+  const profiles = useSettingsStore((s) => s.profiles);
+  const activeProfileId = useSettingsStore((s) => s.activeProfileId);
+
+  // 仅统计真实对话轮（去掉 system / 错误 / 空白消息）；无内容时禁用。
+  const archivable = messages.filter(
+    (m) => (m.role === 'user' || m.role === 'assistant') && m.status !== 'error' && m.content.trim(),
+  );
+  const disabled = busy || archivable.length === 0;
+
+  async function handleArchive() {
+    if (disabled) return;
+    const profile = profiles.find((p) => p.id === activeProfileId);
+    if (!profile) {
+      toast.error('未配置活跃 LLM Profile，请先在设置中选择一个。');
+      return;
+    }
+
+    setBusy(true);
+    const toastId = toast.loading('正在归档对话…');
+    try {
+      const res = await archiveConversation({
+        profile,
+        messages: archivable.map((m) => ({ role: m.role, content: m.content })),
+        docTitle,
+        threadTitle,
+      });
+      toast.success(`已归档：${res.filename}`, { id: toastId });
+    } catch (e) {
+      toast.error(`归档失败：${describeApiError(e)}`, { id: toastId });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleArchive}
+      disabled={disabled}
+      title={archivable.length === 0 ? '当前对话为空，无法归档' : '归档当前对话（AI 生成复盘笔记）'}
+      className="grid h-7 w-7 place-items-center rounded-md hover:bg-ink-100 disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      {busy ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />}
+    </button>
   );
 }
 

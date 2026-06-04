@@ -377,3 +377,40 @@ export async function testModel(profile: LlmProfile): Promise<TestResult> {
     message: data.message,
   };
 }
+
+// -------- 归档接口 --------
+
+/** 发往后端的单条归档消息（仅取归档需要的字段）。 */
+interface ArchiveMessagePayload {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+/** POST /archive/conversation 的响应。 */
+export interface ArchiveResult {
+  path: string;
+  filename: string;
+}
+
+/**
+ * POST /archive/conversation —— 把当前对话交给 LLM 整理成复盘笔记并落盘。
+ *
+ * 后端会调用 LLM 生成总结，可能耗时较久（无流式）；调用方应展示 loading 态。
+ */
+export async function archiveConversation(params: {
+  profile: LlmProfile;
+  messages: ArchiveMessagePayload[];
+  docTitle?: string | null;
+  threadTitle?: string | null;
+}): Promise<ArchiveResult> {
+  return request<ArchiveResult>('/archive/conversation', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      llm: toBackendLlmConfig(params.profile),
+      messages: params.messages,
+      doc_title: params.docTitle ?? null,
+      thread_title: params.threadTitle ?? null,
+    }),
+  });
+}

@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .config import CORS_ALLOWED_ORIGINS
+from .routers import archive as archive_router
 from .routers import chat as chat_router
 from .routers import documents as documents_router
 from .routers import mineru as mineru_router
@@ -50,6 +51,7 @@ app.include_router(documents_router.router, prefix="/api")
 app.include_router(chat_router.router, prefix="/api")
 app.include_router(mineru_router.router, prefix="/api")
 app.include_router(models_router.router, prefix="/api")
+app.include_router(archive_router.router, prefix="/api")
 
 
 @app.exception_handler(APIError)

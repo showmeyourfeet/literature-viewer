@@ -140,3 +140,37 @@ class DocumentMeta(BaseModel):
     created_at: str  # ISO 8601 字符串
     title: str | None = None
     authors: str | None = None
+
+
+class ArchiveRequest(BaseModel):
+    """POST /api/archive/conversation 的请求体（一键归档当前对话）。
+
+    前端把当前激活 thread 的消息原样发来；后端组装「复盘总结」prompt，调用
+    LLM 生成一份详尽的 Markdown 笔记并落盘。``llm`` 用完即弃、不持久化（与
+    chat 路径一致）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm: LlmConfig
+    messages: list[ChatMessage]
+    # 可选：用于生成笔记标题与文件名前缀；缺省时回落到通用占位。
+    doc_title: str | None = None
+    # 可选：对话标题（thread title），写进 frontmatter 便于检索。
+    thread_title: str | None = None
+
+    @field_validator("messages")
+    @classmethod
+    def _has_real_turn(cls, v: list[ChatMessage]) -> list[ChatMessage]:
+        if not any(m.role in ("user", "assistant") and m.content.strip() for m in v):
+            raise ValueError("messages must contain at least one non-empty turn")
+        return v
+
+
+class ArchiveResponse(BaseModel):
+    """POST /api/archive/conversation 的响应：落盘文件信息。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: str  # 归档 Markdown 的绝对路径
+    filename: str

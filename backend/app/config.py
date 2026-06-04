@@ -187,6 +187,18 @@ def _resolve_storage_dir() -> Path:
     return (BACKEND_DIR / "storage").resolve()
 
 
+def _resolve_archive_dir() -> Path:
+    """解析归档目录：优先使用 ``LV_ARCHIVE_DIR`` 环境变量，否则取 ``backend/archives/``。
+
+    归档目录存放「一键归档」生成的对话复盘笔记（Markdown），与 ``storage/``
+    （PDF 与解析缓存）分开，便于用户单独翻阅 / 备份。
+    """
+    override = os.environ.get("LV_ARCHIVE_DIR")
+    if override:
+        return Path(override).expanduser().resolve()
+    return (BACKEND_DIR / "archives").resolve()
+
+
 def _resolve_legacy_llm_profile() -> dict | None:
     """从旧版单 profile 环境变量构造 LLM profile；未配置密钥或模型时返回 None。"""
     api_key = _first_env("LV_LLM_API_KEY", "OPENAI_API_KEY")
@@ -452,6 +464,10 @@ def delete_default_llm_profile(profile_id: str) -> tuple[list[dict], str | None]
 #: 存储根目录（绝对路径），用于持久化 PDF 二进制与解析缓存。
 STORAGE_DIR: Path = _resolve_storage_dir()
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+#: 归档目录（绝对路径），存放「一键归档」生成的对话复盘 Markdown。
+ARCHIVE_DIR: Path = _resolve_archive_dir()
+ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
 
 #: CORS 允许的来源白名单：仅本地开发服务器。
 CORS_ALLOWED_ORIGINS: list[str] = [

@@ -169,3 +169,38 @@ def delete_doc(doc_id: str) -> bool:
         return False
     shutil.rmtree(target, ignore_errors=True)
     return True
+
+
+# --- 归档（一键归档生成的对话复盘 Markdown） --------------------------------
+
+# 文件名里禁止出现的字符（路径分隔符、控制字符与各操作系统保留符号）。
+_FILENAME_UNSAFE_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def sanitize_filename_stem(stem: str, fallback: str = "conversation") -> str:
+    """把任意字符串清洗成安全的文件名主干（不含扩展名、不含路径分隔符）。
+
+    去掉路径分隔符与保留字符、压缩空白、裁剪长度；清洗后为空时回落到
+    ``fallback``。仅返回「主干」，扩展名由调用方拼接，从根本上杜绝路径穿越。
+    """
+    cleaned = _FILENAME_UNSAFE_RE.sub("", stem).strip().strip(".")
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if len(cleaned) > 80:
+        cleaned = cleaned[:80].rstrip()
+    return cleaned or fallback
+
+
+def save_archive(filename_stem: str, text: str) -> Path:
+    """把归档 Markdown 写入 ``ARCHIVE_DIR/<stem>.md``（原子写），返回最终路径。
+
+    ``filename_stem`` 会先经 :func:`sanitize_filename_stem` 清洗；若清洗后的
+    目标文件已存在，自动追加 ``-2`` / ``-3`` … 后缀避免覆盖既有归档。
+    """
+    stem = sanitize_filename_stem(filename_stem)
+    target = config.ARCHIVE_DIR / f"{stem}.md"
+    counter = 2
+    while target.exists():
+        target = config.ARCHIVE_DIR / f"{stem}-{counter}.md"
+        counter += 1
+    _atomic_write_text(target, text)
+    return target
