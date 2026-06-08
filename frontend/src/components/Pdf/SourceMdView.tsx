@@ -1,10 +1,8 @@
 /**
  * Markdown 源码视图：直接展示 MinerU 转出的 ``paper.md`` 原文。
  *
- * - 每行包一个 ``data-line`` 属性，便于「跳到源码行」功能（``MarkdownView``
- *   里浮窗按钮触发，``useDocumentStore.sourceJumpLine`` 通信）。
  * - 不做 markdown / KaTeX / mermaid 解析；等宽字体 + 自动换行 + 全文复制按钮。
- * - 跳转后高亮目标行 1.6 秒，方便定位。
+ * - 纯阅读 / 复制用途；公式源码的就地查看已在「Markdown 视图」里点击公式实现。
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -15,13 +13,11 @@ import { cn } from '@/lib/cn';
 
 export function SourceMdView() {
   const docId = useDocumentStore((s) => s.currentDocId);
-  const jumpLine = useDocumentStore((s) => s.sourceJumpLine);
 
   const [content, setContent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [highlight, setHighlight] = useState<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -57,31 +53,6 @@ export function SourceMdView() {
   }, [docId]);
 
   const lines = useMemo(() => (content ? content.split('\n') : []), [content]);
-
-  // 监听跳转请求：滚到目标行，高亮 1.6s。
-  // 用 rAF 双帧等待：第一帧让外层 ``display: block`` 真正完成 layout，
-  // 第二帧再 query 元素并滚动；否则刚切到 source 视图时容器还没拿到尺寸，
-  // ``scrollIntoView`` 会算错位置。
-  useEffect(() => {
-    if (!jumpLine || !content) return;
-    let rafA = 0;
-    let rafB = 0;
-    rafA = window.requestAnimationFrame(() => {
-      rafB = window.requestAnimationFrame(() => {
-        const el = containerRef.current?.querySelector<HTMLDivElement>(
-          `[data-line="${jumpLine}"]`,
-        );
-        if (!el) return;
-        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        setHighlight(jumpLine);
-        window.setTimeout(() => setHighlight(null), 1600);
-      });
-    });
-    return () => {
-      window.cancelAnimationFrame(rafA);
-      window.cancelAnimationFrame(rafB);
-    };
-  }, [jumpLine, content]);
 
   function handleCopyAll() {
     if (!content) return;
@@ -128,31 +99,16 @@ export function SourceMdView() {
           {copied ? '已复制' : '复制全文'}
         </button>
       </div>
-      {/* 不放自己的 overflow：外层 PdfPane 的容器已经负责滚动；嵌套滚动会让
-          ``scrollIntoView`` 行为奇怪。 */}
       <div
         className={cn(
           'rounded-md border border-ink-100 bg-paper p-4 font-mono text-[13px] leading-6 text-ink-800',
         )}
       >
-        {lines.map((text, idx) => {
-          const lineNo = idx + 1;
-          const isHi = highlight === lineNo;
-          return (
-            <div
-              key={lineNo}
-              data-line={lineNo}
-              className={cn(
-                'whitespace-pre-wrap break-words',
-                isHi
-                  ? 'rounded bg-amber-100 ring-1 ring-amber-300 transition-colors'
-                  : 'transition-colors',
-              )}
-            >
-              {text || '\u200b'}
-            </div>
-          );
-        })}
+        {lines.map((text, idx) => (
+          <div key={idx} className="whitespace-pre-wrap break-words">
+            {text || '\u200b'}
+          </div>
+        ))}
       </div>
     </div>
   );

@@ -26,11 +26,6 @@ interface DocumentState {
   zoom: number;
   fitMode: FitMode;
   viewMode: ViewMode;
-  /**
-   * 切到 source 视图时希望滚到的源码行号（1-based）。
-   * SourceMdView 监听这个字段；按行定位后无需清零，下次再设值即可触发。
-   */
-  sourceJumpLine: number | null;
   /** 每篇文档最近停留页；用于切换文档时恢复阅读位置。 */
   lastPageByDoc: Record<string, number>;
   isLoading: boolean;
@@ -45,8 +40,6 @@ interface DocumentState {
   setZoom(z: number): void;
   setFitMode(m: FitMode): void;
   setViewMode(m: ViewMode): void;
-  /** 切到 source 视图并请求滚到指定行（1-based）。 */
-  jumpToSource(line: number): void;
 }
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MiB，与后端 PDFConfig 对齐
@@ -69,7 +62,6 @@ export const useDocumentStore = create<DocumentState>()(
       zoom: 1,
       fitMode: 'width',
       viewMode: 'pdf',
-      sourceJumpLine: null,
       lastPageByDoc: {},
       isLoading: false,
       error: null,
@@ -205,10 +197,6 @@ export const useDocumentStore = create<DocumentState>()(
 
       setViewMode(m) {
         set({ viewMode: m });
-      },
-
-      jumpToSource(line) {
-        set({ viewMode: 'source', sourceJumpLine: line });
       },
     }),
     {

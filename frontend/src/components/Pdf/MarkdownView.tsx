@@ -10,13 +10,14 @@
  * - 图片：MinerU markdown 里写 ``images/<hash>.jpg``，改写为 ``/api/.../images/...``
  *   的绝对 URL，由后端的图片端点提供。
  *
- * 公式 / 表格 / 图片块 hover 时浮出「跳到源码」按钮（图片还多一个「复制本机路径」），
- * 由 ``JumpableBlock`` + ``BlockQueue``（按文档顺序 FIFO 配对扫描结果）实现。
+ * 公式（行内 / 块级）点击即就地展开原始 LaTeX 源（仿 Obsidian），由
+ * ``rehypeMathSource`` 把 KaTeX annotation 贴到节点上、``MathBlock`` 实现交互。
+ * 图片 hover 浮出「复制本机路径」按钮。
  *
  * 排版样式集中在 ``index.css`` 的 ``.paper-md`` 规则里。
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -25,10 +26,11 @@ import rehypeRaw from 'rehype-raw';
 import rehypeSlug from 'rehype-slug';
 import { Highlight, themes as prismThemes } from 'prism-react-renderer';
 import { Check, Copy, ImageOff } from 'lucide-react';
+import { toast } from 'sonner';
 import { useDocumentStore } from '@/stores/useDocumentStore';
-import { getMarkdown, getMarkdownImageUrl, ApiError } from '@/lib/api';
-import { buildBlockIndex, normalizeMath, type BlockIndex, type BlockLocation } from '@/lib/markdownBlocks';
-import { JumpableBlock } from './JumpableBlock';
+import { getMarkdown, getMarkdownImageUrl, getMarkdownImagePath, ApiError } from '@/lib/api';
+import { rehypeMathSource } from '@/lib/rehypeMathSource';
+import { MathBlock } from './MathBlock';
 import { MermaidBlock } from './MermaidBlock';
 
 export function MarkdownView() {
@@ -69,9 +71,6 @@ export function MarkdownView() {
     };
   }, [docId]);
 
-  // 每次 content 变化重建 BlockIndex；render 时按内容指纹查表，不依赖顺序。
-  const blockIndex = useMemo(() => buildBlockIndex(content ?? ''), [content]);
-
   if (!docId) {
     return (
       <div className="grid h-full place-items-center text-sm text-ink-500">尚未选择 PDF</div>
@@ -95,8 +94,13 @@ export function MarkdownView() {
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         // 顺序很重要：rehype-raw 先把内嵌 HTML 解析进 hast，rehype-slug 再给 heading
-        // 加 id，最后 rehype-katex 渲染数学公式。
-        rehypePlugins={[rehypeRaw, rehypeSlug, [rehypeKatex, { strict: 'ignore' }]]}
+        // 加 id，rehype-katex 渲染公式，最后 rehypeMathSource 把原始 LaTeX 贴回节点。
+        rehypePlugins={[
+          rehypeRaw,
+          rehypeSlug,
+          [rehypeKatex, { strict: 'ignore' }],
+          rehypeMathSource,
+        ]}
         components={{
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           code({ inline, className, children, ...rest }: any) {
@@ -115,49 +119,37 @@ export function MarkdownView() {
             }
             return <CodeBlock code={code} lang={lang} />;
           },
-          // 表格：从渲染好的 hast children 里抠出表头单元格指纹查表。
+          // 公式（行内 .katex / 块级 .katex-display）：``rehypeMathSource`` 已把原始
+          // LaTeX 贴到节点的 ``data-math-source`` 上。命中则包一层 ``MathBlock``
+          // 提供「点击展开源码」；否则透传普通 span。
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          table({ children, ...rest }: any) {
-            const block = useTableBlock(children, blockIndex);
-            return (
-              <JumpableBlock block={block}>
-                <table {...rest}>{children}</table>
-              </JumpableBlock>
-            );
-          },
-          // 块级公式：rehype-katex 渲染后输出 ``<span class="katex-display">``
-          // 包裹整块。从子节点的 ``annotation`` 里抠出 LaTeX 源，按内容指纹查表。
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          span({ className, children, ...rest }: any) {
-            const isDisplayMath =
-              typeof className === 'string' &&
-              (/\bkatex-display\b/.test(className) || /\bmath-display\b/.test(className));
-            if (!isDisplayMath) {
+          span({ node, className, children, ...rest }: any) {
+            const props = node?.properties ?? {};
+            const source: string | undefined = props.dataMathSource;
+            if (source == null) {
               return (
                 <span className={className} {...rest}>
                   {children}
                 </span>
               );
             }
-            const block = useMathBlock(children, blockIndex);
             return (
-              <JumpableBlock block={block}>
+              <MathBlock source={source} display={props.dataMathDisplay === 'true'}>
                 <span className={className} {...rest}>
                   {children}
                 </span>
-              </JumpableBlock>
+              </MathBlock>
             );
           },
-          // 图片：用 SafeImg 容错 + JumpableBlock 包 hover 浮窗（按 basename 查表）。
+          // 图片：用 SafeImg 容错 + hover 浮出「复制本机路径」按钮。
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           img({ src, alt, ...rest }: any) {
             const resolved = resolveImageSrc(docId, src);
             const filename = extractImgBasename(src);
-            const block = filename ? blockIndex.image.get(filename) : undefined;
             return (
-              <JumpableBlock block={block} docId={docId ?? undefined}>
+              <ImageBlock docId={docId} filename={filename}>
                 <SafeImg src={resolved ?? src} alt={alt ?? ''} {...rest} />
-              </JumpableBlock>
+              </ImageBlock>
             );
           },
         }}
@@ -166,115 +158,6 @@ export function MarkdownView() {
       </ReactMarkdown>
     </article>
   );
-}
-
-/**
- * 从 ReactMarkdown 给到的 children（rehype-katex 渲染后的 hast 节点）
- * 抠出 LaTeX 源文本，按内容指纹查 BlockIndex.math。
- *
- * KaTeX 的输出里有一层 ``<annotation encoding="application/x-tex">原 LaTeX</annotation>``
- * 用于 MathML 的语义注释，刚好就是我们要的源文本。
- */
-function useMathBlock(children: unknown, idx: BlockIndex): BlockLocation | undefined {
-  const tex = extractAnnotation(children);
-  if (!tex) return undefined;
-  return idx.math.get(normalizeMath(tex));
-}
-
-/**
- * 从渲染后的 ``<table>`` children 抠出表头单元格 + 数据行数，反查 BlockIndex.table。
- *
- * markdown 表格走 GFM remark 插件，children 是 ``<thead><tr><th>...`` / ``<tbody><tr><td>...``；
- * HTML 表格走 rehype-raw，children 是 ``<tr><td>...``（没 thead/tbody 包装）也兼容。
- */
-function useTableBlock(children: unknown, idx: BlockIndex): BlockLocation | undefined {
-  const fp = extractTableFingerprint(children);
-  if (!fp) return undefined;
-  return idx.table.get(fp);
-}
-
-/** 递归查找 ``<annotation>`` 节点的 children 文本。 */
-function extractAnnotation(node: unknown): string | null {
-  if (!node) return null;
-  if (Array.isArray(node)) {
-    for (const c of node) {
-      const s = extractAnnotation(c);
-      if (s) return s;
-    }
-    return null;
-  }
-  if (typeof node !== 'object') return null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const n = node as any;
-  if (n.type === 'annotation' || n.props?.['data-annotation'] === 'true') {
-    // 不太可能命中，留作扩展
-  }
-  // React element：检查 tag === 'annotation'
-  if (n.type === 'annotation' || n.type?.displayName === 'annotation') {
-    return collectText(n.props?.children);
-  }
-  if (n.props?.children) {
-    return extractAnnotation(n.props.children);
-  }
-  return null;
-}
-
-/** 收集 React children 里的纯文本。 */
-function collectText(node: unknown): string {
-  if (node == null) return '';
-  if (typeof node === 'string') return node;
-  if (typeof node === 'number') return String(node);
-  if (Array.isArray(node)) return node.map(collectText).join('');
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const n = node as any;
-  if (n?.props?.children) return collectText(n.props.children);
-  return '';
-}
-
-/** 表头第一个数据行 + 数据行数。 */
-function extractTableFingerprint(children: unknown): string | null {
-  // 把所有 <th> 和 <td> 找出来，第一行作为表头
-  const cells = findAllByTag(children, ['th']).map(collectText).map(squash).filter(Boolean);
-  const dataRows = findAllByTag(children, ['tr']).length;
-  if (cells.length === 0) {
-    // 没有 <th>，把第一个 <tr> 当 header
-    const allRows = findAllByTag(children, ['tr']);
-    if (allRows.length === 0) return null;
-    const headerCells = findAllByTag(allRows[0], ['td'])
-      .map(collectText)
-      .map(squash)
-      .filter(Boolean);
-    if (headerCells.length === 0) return null;
-    return `${headerCells.slice(0, 8).join('|')}::${(dataRows - 1) | 0}`;
-  }
-  // 有 <th>：去掉 header 行后剩下的 tr 数量近似为数据行数。
-  // 注意 GFM 表的 thead/tbody 拆分；用 tr 总数 - 1 估计。
-  return `${cells.slice(0, 8).join('|')}::${(dataRows - 1) | 0}`;
-}
-
-function squash(s: string): string {
-  return s.replace(/\s+/g, ' ').trim();
-}
-
-/** 在 React children 里递归找指定 tag 名的元素，按文档顺序返回。 */
-function findAllByTag(node: unknown, tags: string[]): unknown[] {
-  const out: unknown[] = [];
-  function walk(n: unknown): void {
-    if (!n) return;
-    if (Array.isArray(n)) {
-      n.forEach(walk);
-      return;
-    }
-    if (typeof n !== 'object') return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const el = n as any;
-    if (typeof el.type === 'string' && tags.includes(el.type)) {
-      out.push(el);
-    }
-    if (el.props?.children) walk(el.props.children);
-  }
-  walk(node);
-  return out;
 }
 
 function extractImgBasename(src: unknown): string | undefined {
@@ -311,6 +194,59 @@ function resolveImageSrc(docId: string | null, src: unknown): string | undefined
   const filename = idx >= 0 ? parts.slice(idx + 1).join('/') : parts[parts.length - 1];
   if (!filename) return undefined;
   return getMarkdownImageUrl(docId, filename);
+}
+
+/**
+ * 图片 hover 浮窗：提供「复制图片本机绝对路径」（用于丢给本地 AI 工具读图）。
+ * 拿不到 docId / filename 时透明降级，仅渲染图片本身。
+ */
+function ImageBlock({
+  docId,
+  filename,
+  children,
+}: {
+  docId: string | null;
+  filename: string | undefined;
+  children: React.ReactNode;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  if (!docId || !filename) {
+    return <>{children}</>;
+  }
+
+  async function handleCopyPath() {
+    if (!docId || !filename) return;
+    try {
+      const absPath = await getMarkdownImagePath(docId, filename);
+      await navigator.clipboard.writeText(absPath);
+      setCopied(true);
+      toast.success('已复制图片本机路径');
+      setTimeout(() => setCopied(false), 1500);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '复制路径失败');
+    }
+  }
+
+  return (
+    <span className="group relative inline-block">
+      {children}
+      <span
+        className="pointer-events-none absolute right-1 top-1 z-20 flex items-center gap-1 rounded-md bg-paper px-1 py-0.5 text-[11px] text-ink-600 opacity-0 shadow-md ring-1 ring-ink-200 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100"
+        onMouseEnter={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={handleCopyPath}
+          title="复制图片在本机的绝对路径（用于丢给本地 AI 工具读图）"
+          className="flex items-center gap-0.5 rounded px-1 hover:bg-ink-100 hover:text-ink-800"
+        >
+          {copied ? <Check size={11} /> : <Copy size={11} />}
+          路径
+        </button>
+      </span>
+    </span>
+  );
 }
 
 /**
