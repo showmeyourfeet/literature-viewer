@@ -18,7 +18,7 @@
  * - 网络失败 / 非 2xx / SSE error 事件 → 调 onError。
  */
 
-import type { ContextMode, LlmProfile } from '@/types';
+import type { ContextMode, LlmProfile, RepoSelection } from '@/types';
 import { API_BASE } from './api';
 
 // -------- 公共请求 / 回调类型 --------
@@ -36,6 +36,8 @@ export interface StreamChatRequest {
   selection?: string | null;
   /** 默认 1000000（DeepSeek-V4 等 1M 上下文模型）；本地小模型由调用方覆盖。 */
   maxContextTokens?: number;
+  /** 可选：本地代码仓库上下文（与 contextMode 正交，叠加注入）。 */
+  repo?: (RepoSelection & { includeContent?: boolean }) | null;
 }
 
 export interface QuickActionRequest {
@@ -220,6 +222,13 @@ export async function streamChat(
       current_page: req.currentPage ?? null,
       selection: req.selection ?? null,
       max_context_tokens: req.maxContextTokens ?? 1000000,
+      repo: req.repo
+        ? {
+            root: req.repo.root,
+            files: req.repo.files,
+            include_content: req.repo.includeContent ?? true,
+          }
+        : null,
     },
     handlers,
   );

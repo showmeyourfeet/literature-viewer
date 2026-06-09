@@ -1,4 +1,4 @@
-import { AlertTriangle, FileText, Highlighter, Layers, Slash } from 'lucide-react';
+import { AlertTriangle, FileText, FolderGit2, Highlighter, Layers, Slash } from 'lucide-react';
 import { useChatStore } from '@/stores/useChatStore';
 import { cn } from '@/lib/cn';
 import type { ContextMode } from '@/types';
@@ -28,6 +28,18 @@ export function ContextToggle() {
   const contextMode = useChatStore((s) => s.contextMode);
   const setContextMode = useChatStore((s) => s.setContextMode);
   const selection = useChatStore((s) => s.selection);
+  const repoSelection = useChatStore((s) => s.repoSelection);
+  const repoContextEnabled = useChatStore((s) => s.repoContextEnabled);
+  const setRepoContextEnabled = useChatStore((s) => s.setRepoContextEnabled);
+
+  // 「代码仓库」开关：未加载仓库时置灰禁用；加载成功后自动亮起，可手动取消。
+  const repoDisabled = !repoSelection;
+  const repoActive = !!repoSelection && repoContextEnabled;
+  const repoHint = repoDisabled
+    ? '先通过文件夹图标「附加本地仓库」加载一个仓库'
+    : repoActive
+      ? `已附加 ${repoSelection!.files.length} 个文件；点击取消选用（改发占位说明，不发内容）`
+      : '当前未发送仓库内容（占位模式）；点击重新启用';
 
   return (
     <div className="flex items-center gap-1 rounded-lg border border-ink-100 bg-paper p-0.5">
@@ -58,6 +70,26 @@ export function ContextToggle() {
           </button>
         );
       })}
+
+      {/* 分隔线：左边是论文上下文单选，右边是独立的「代码仓库」叠加开关。 */}
+      <span className="mx-0.5 h-4 w-px shrink-0 bg-ink-100" aria-hidden />
+
+      <button
+        type="button"
+        disabled={repoDisabled}
+        onClick={() => setRepoContextEnabled(!repoContextEnabled)}
+        title={repoHint}
+        className={cn(
+          'flex h-7 items-center gap-1 rounded-md px-2 text-xs transition active:scale-95',
+          repoActive
+            ? 'bg-gradient-to-br from-accent to-accent-600 text-paper shadow-[0_2px_8px_rgb(var(--accent)/0.3)]'
+            : 'text-ink-600 hover:bg-ink-100',
+          repoDisabled && 'cursor-not-allowed opacity-40 hover:bg-transparent',
+        )}
+      >
+        <FolderGit2 size={13} />
+        代码仓库
+      </button>
     </div>
   );
 }

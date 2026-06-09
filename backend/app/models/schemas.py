@@ -92,6 +92,17 @@ class ChatMessage(BaseModel):
     images: list[str] | None = None
 
 
+class RepoSelection(BaseModel):
+    """本地仓库上下文选区：根目录 + 选中的相对文件路径列表。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    root: str
+    files: list[str] = Field(default_factory=list)
+    # False 时不发送文件内容，仅注入一条「仓库已附加但本轮省略内容」的占位说明。
+    include_content: bool = True
+
+
 class ChatRequest(BaseModel):
     """POST /api/chat/stream 的请求体."""
 
@@ -107,6 +118,8 @@ class ChatRequest(BaseModel):
     # 默认 1M：覆盖 DeepSeek-V4（1M）、Gemini 1.5 Pro（1M / 2M）等长上下文模型；
     # 本地小模型（context < 32K）调用方传更小的值即可。
     max_context_tokens: int = 1_000_000
+    # 可选：本地代码仓库上下文（与 context_mode 正交，叠加注入为额外 system 消息）。
+    repo: RepoSelection | None = None
 
 
 class QuickActionRequest(BaseModel):
@@ -174,3 +187,23 @@ class ArchiveResponse(BaseModel):
 
     path: str  # 归档 Markdown 的绝对路径
     filename: str
+
+
+class RepoFileEntry(BaseModel):
+    """仓库文件树中的一个文件项。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: str  # 相对 root 的 POSIX 风格路径
+    size: int = Field(ge=0)
+
+
+class RepoTreeResponse(BaseModel):
+    """GET /api/repo/tree 的响应：可读文本文件清单。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    root: str  # 解析后的绝对根目录
+    is_file: bool  # raw_path 指向单个文件时为 True
+    files: list[RepoFileEntry] = Field(default_factory=list)
+    truncated: bool = False  # 文件数超过上限被截断

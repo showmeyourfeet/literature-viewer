@@ -21,7 +21,7 @@
 
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { ChatMessage, ChatThread, ContextMode, LlmProfile } from '@/types';
+import type { ChatMessage, ChatThread, ContextMode, LlmProfile, RepoSelection } from '@/types';
 import { streamChat } from '@/lib/sseClient';
 import { useSettingsStore } from './useSettingsStore';
 import { useDocumentStore } from './useDocumentStore';
@@ -136,6 +136,17 @@ interface ChatState {
   contextMode: ContextMode;
   selection: { text: string; page: number } | null;
   /**
+   * 本地代码仓库上下文（与 contextMode 正交）：选中后随每次发送一并注入，
+   * 直到用户清空。null = 未附加任何仓库。
+   */
+  repoSelection: RepoSelection | null;
+  /**
+   * 「代码仓库」开关是否启用。仅在 repoSelection 非空时有意义：
+   * true = 发送完整仓库内容；false = 只发占位说明、不发内容。
+   * 加载新仓库时自动置 true。
+   */
+  repoContextEnabled: boolean;
+  /**
    * 图片在多轮对话中的存活轮数（以该图所在的 user 轮为第 1 轮）。
    * 1 = 仅贴图当轮发送图片，之后用占位文本；N = 贴图轮 + 之后 N-1 轮；
    * 0 = 不限，始终重发。默认 1。
@@ -163,6 +174,10 @@ interface ChatState {
   // -- 消息 / 流
   setContextMode: (mode: ContextMode) => void;
   setImageInfoMaxTurns: (n: number) => void;
+  /** 设置 / 清空本地仓库上下文选区。 */
+  setRepoSelection: (sel: RepoSelection | null) => void;
+  /** 切换「代码仓库」开关（启用 / 占位）。 */
+  setRepoContextEnabled: (on: boolean) => void;
   /** 请求把文本注入聊天输入框（追加到已有内容后）。 */
   requestInputDraft: (text: string) => void;
   /** ChatInput 消费 inputDraft 后调用以清空。 */
@@ -241,13 +256,13 @@ export const useChatStore = create<ChatState>()(
         contextMode: ContextMode;
         currentPage: number | null;
         selection: string | null;
+        repo?: (RepoSelection & { includeContent?: boolean }) | null;
         assistantId: string;
         /** send 路径专用：发送后把 'selection' 上下文回落到 'page'。 */
         resetSelectionContext?: boolean;
       }) => {
         const { profile, docKey, threadId, llmMessages, contextMode, currentPage, selection, assistantId } =
           params;
-
         const ac = new AbortController();
         set({
           isStreaming: true,
@@ -269,6 +284,7 @@ export const useChatStore = create<ChatState>()(
             contextMode,
             currentPage,
             selection,
+            repo: params.repo ?? null,
           },
           {
             signal: ac.signal,
@@ -328,6 +344,8 @@ export const useChatStore = create<ChatState>()(
       contextMode: 'full',
       imageInfoMaxTurns: 1,
       selection: null,
+      repoSelection: null,
+      repoContextEnabled: true,
       isStreaming: false,
       abortController: null,
       currentStreamRef: null,
@@ -395,6 +413,10 @@ export const useChatStore = create<ChatState>()(
         ),
 
       setContextMode: (contextMode) => set({ contextMode }),
+      setRepoSelection: (repoSelection) =>
+        // 加载新仓库时自动启用开关；清空时保留 enabled（按钮会因 repoSelection=null 置灰）。
+        set(repoSelection ? { repoSelection, repoContextEnabled: true } : { repoSelection }),
+      setRepoContextEnabled: (repoContextEnabled) => set({ repoContextEnabled }),
       setImageInfoMaxTurns: (n) =>
         set({ imageInfoMaxTurns: Number.isFinite(n) && n >= 0 ? Math.floor(n) : 1 }),
       requestInputDraft: (text) => set({ inputDraft: { text, token: Date.now() } }),
@@ -529,6 +551,9 @@ export const useChatStore = create<ChatState>()(
           contextMode,
           currentPage,
           selection: selection?.text ?? null,
+          repo: get().repoSelection
+            ? { ...get().repoSelection!, includeContent: get().repoContextEnabled }
+            : null,
           assistantId: assistantMsg.id,
           resetSelectionContext: true,
         });
@@ -587,6 +612,9 @@ export const useChatStore = create<ChatState>()(
           contextMode: ctx.contextMode,
           currentPage: ctx.currentPage,
           selection: ctx.selection,
+          repo: get().repoSelection
+            ? { ...get().repoSelection!, includeContent: get().repoContextEnabled }
+            : null,
           assistantId: assistantMsg.id,
         });
       },
@@ -666,6 +694,9 @@ export const useChatStore = create<ChatState>()(
           contextMode: editedUser.contextMode ?? get().contextMode,
           currentPage: editedUser.pageRef ?? null,
           selection: editedUser.selectionRef ?? null,
+          repo: get().repoSelection
+            ? { ...get().repoSelection!, includeContent: get().repoContextEnabled }
+            : null,
           assistantId: assistantMsg.id,
         });
       },
@@ -681,6 +712,8 @@ export const useChatStore = create<ChatState>()(
         threadsByDoc: stripInlineImages(s.threadsByDoc),
         activeThreadByDoc: s.activeThreadByDoc,
         contextMode: s.contextMode,
+        repoSelection: s.repoSelection,
+        repoContextEnabled: s.repoContextEnabled,
         imageInfoMaxTurns: s.imageInfoMaxTurns,
       }),
       // v1 → v2 迁移：旧版 chatsByDoc[docId]: ChatMessage[] → 单 thread 列表

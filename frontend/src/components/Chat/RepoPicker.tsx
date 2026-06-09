@@ -1,0 +1,256 @@
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { CheckCircle2, FolderSearch, Loader2, X, XCircle } from 'lucide-react';
+import { toast } from 'sonner';
+import { fetchRepoTree, describeApiError } from '@/lib/api';
+import { useChatStore } from '@/stores/useChatStore';
+import { cn } from '@/lib/cn';
+import type { RepoTree } from '@/types';
+
+/** 估算 token：与后端 tokens.py 同源（4 字符 ≈ 1 token）。 */
+function estTokens(bytes: number): number {
+  return Math.floor(bytes / 4);
+}
+
+function fmtTokens(n: number): string {
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+}
+
+/** 人类可读字节数。 */
+function fmtBytes(n: number): string {
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${n} B`;
+}
+
+interface Props {
+  onClose: () => void;
+}
+
+/**
+ * 本地代码仓库上下文选择器：输入一个目录 / 文件的绝对路径，加载可读文件清单，
+ * 勾选后写入 chatStore.repoSelection，随后每次发送都会把这些文件作为上下文注入。
+ */
+export function RepoPicker({ onClose }: Props) {
+  const existing = useChatStore((s) => s.repoSelection);
+  const setRepoSelection = useChatStore((s) => s.setRepoSelection);
+
+  const [path, setPath] = useState(existing?.root ?? '');
+  const [loading, setLoading] = useState(false);
+  const [tree, setTree] = useState<RepoTree | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [checked, setChecked] = useState<Set<string>>(new Set(existing?.files ?? []));
+
+  async function load() {
+    const p = path.trim();
+    if (!p) return;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const result = await fetchRepoTree(p);
+      setTree(result);
+      // 默认全选（与既有选区取交集，避免清掉用户之前的勾选）。
+      const prev = new Set(checked);
+      const next = new Set<string>();
+      for (const f of result.files) {
+        if (prev.size === 0 || prev.has(f.path)) next.add(f.path);
+      }
+      const finalChecked = next.size ? next : new Set(result.files.map((f) => f.path));
+      setChecked(finalChecked);
+      // 加载成功即提交选区，让「代码仓库」开关立刻亮起（无需再点「确定」）。
+      // 之后用户可在列表里微调勾选并用「确定」重新提交子集。
+      if (result.files.length > 0) {
+        setRepoSelection({
+          root: result.root,
+          files: result.files.filter((f) => finalChecked.has(f.path)).map((f) => f.path),
+        });
+      }
+      if (result.files.length === 0) toast.info('该路径下没有可读的文本/代码文件');
+      if (result.truncated) toast.warning('文件过多，列表已截断');
+    } catch (e) {
+      const msg = describeApiError(e);
+      setTree(null);
+      setLoadError(msg);
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function toggle(p: string) {
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(p)) next.delete(p);
+      else next.add(p);
+      return next;
+    });
+  }
+
+  function setAll(on: boolean) {
+    setChecked(on && tree ? new Set(tree.files.map((f) => f.path)) : new Set());
+  }
+
+  function confirm() {
+    if (!tree || checked.size === 0) {
+      setRepoSelection(null);
+      onClose();
+      return;
+    }
+    const files = tree.files.filter((f) => checked.has(f.path)).map((f) => f.path);
+    setRepoSelection({ root: tree.root, files });
+    toast.success(`已附加 ${files.length} 个文件作为仓库上下文`);
+    onClose();
+  }
+
+  function clearSelection() {
+    setRepoSelection(null);
+    onClose();
+  }
+
+  const selectedTokens = tree
+    ? tree.files
+        .filter((f) => checked.has(f.path))
+        .reduce((sum, f) => sum + estTokens(f.size), 0)
+    : 0;
+  const totalBytes = tree ? tree.files.reduce((sum, f) => sum + f.size, 0) : 0;
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/40 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex h-[85vh] max-h-[820px] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ink-100 bg-paper shadow-popover"
+      >
+        <header className="flex h-12 shrink-0 items-center gap-3 border-b border-ink-100 px-5">
+          <h2 className="flex shrink-0 items-center gap-2 text-sm font-semibold text-ink-800">
+            <FolderSearch size={15} className="text-accent" />
+            附加本地仓库上下文
+          </h2>
+          {/* 加载结果内联反馈：加载中 / 成功（绿勾 + 文件数 + 字节数）/ 失败（红叉）。 */}
+          <div className="flex min-w-0 flex-1 items-center text-[12px]">
+            {loading && (
+              <span className="flex items-center gap-1 text-ink-400">
+                <Loader2 size={13} className="animate-spin" />
+                加载中…
+              </span>
+            )}
+            {!loading && tree && (
+              <span className="flex items-center gap-1.5 text-green-600">
+                <CheckCircle2 size={14} />
+                {tree.files.length} 个文件 · {fmtBytes(totalBytes)}
+                {tree.truncated && <span className="text-amber-500">（已截断）</span>}
+              </span>
+            )}
+            {!loading && loadError && (
+              <span className="flex min-w-0 items-center gap-1.5 text-red-500" title={loadError}>
+                <XCircle size={14} className="shrink-0" />
+                <span className="truncate">加载失败：{loadError}</span>
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-100 hover:text-ink-700"
+          >
+            <X size={15} />
+          </button>
+        </header>
+
+        <div className="flex items-center gap-2 border-b border-ink-100 px-5 py-3">
+          <input
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void load();
+            }}
+            placeholder="输入本地仓库目录或文件的绝对路径，如 /home/beta/projs/sws/lingbot-va"
+            className="min-w-0 flex-1 rounded-lg border border-ink-200 bg-paper px-3 py-2 text-[13px] text-ink-800 outline-none focus:border-accent"
+          />
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading || !path.trim()}
+            className="flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-[13px] text-paper transition hover:bg-accent-600 disabled:opacity-40"
+          >
+            {loading ? <Loader2 size={14} className="animate-spin" /> : <FolderSearch size={14} />}
+            加载
+          </button>
+        </div>
+
+        {tree && (
+          <div className="flex shrink-0 items-center justify-between border-b border-ink-100 bg-ink-50/50 px-5 py-2 text-[12px] text-ink-500">
+            <span className="truncate" title={tree.root}>
+              {tree.root}
+            </span>
+            <div className="flex shrink-0 items-center gap-3 pl-3">
+              <button type="button" onClick={() => setAll(true)} className="hover:text-accent">
+                全选
+              </button>
+              <button type="button" onClick={() => setAll(false)} className="hover:text-accent">
+                全不选
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1">
+          {!tree && (
+            <div className="grid h-full place-items-center px-6 text-center text-[13px] text-ink-400">
+              输入路径并加载，勾选要作为上下文的文件。
+              <br />
+              （仅放行 LV_REPO_ROOTS 白名单内的目录，默认你的 home 目录）
+            </div>
+          )}
+          {tree?.files.map((f) => (
+            <label
+              key={f.path}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-1.5 text-[13px] hover:bg-ink-50"
+            >
+              <input
+                type="checkbox"
+                checked={checked.has(f.path)}
+                onChange={() => toggle(f.path)}
+                className="accent-accent"
+              />
+              <span className="min-w-0 flex-1 truncate text-ink-700">{f.path}</span>
+              <span className="shrink-0 text-[11px] tabular-nums text-ink-400">
+                ~{fmtTokens(estTokens(f.size))} tok
+              </span>
+            </label>
+          ))}
+        </div>
+
+        <footer className="flex shrink-0 items-center justify-between border-t border-ink-100 px-5 py-3">
+          <span className="text-[12px] text-ink-500">
+            已选 {checked.size} 个文件 · 约 {fmtTokens(selectedTokens)} tokens
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="rounded-lg px-3 py-1.5 text-[13px] text-ink-500 transition hover:bg-ink-100"
+            >
+              清空
+            </button>
+            <button
+              type="button"
+              onClick={confirm}
+              className={cn(
+                'rounded-lg bg-accent px-4 py-1.5 text-[13px] text-paper transition hover:bg-accent-600',
+              )}
+            >
+              确定
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>,
+    document.body,
+  );
+}

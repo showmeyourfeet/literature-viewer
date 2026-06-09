@@ -2,6 +2,28 @@ export type Orientation = 'horizontal' | 'vertical';
 
 export type ContextMode = 'page' | 'selection' | 'full' | 'none';
 
+/** 本地代码仓库上下文选区：根目录 + 选中的相对文件路径。 */
+export interface RepoSelection {
+  /** 后端解析后的绝对根目录。 */
+  root: string;
+  /** 相对 root 的 POSIX 风格文件路径列表。 */
+  files: string[];
+}
+
+/** 仓库文件树中的一个文件项。 */
+export interface RepoFileEntry {
+  path: string;
+  size: number;
+}
+
+/** GET /api/repo/tree 的响应（camelCase）。 */
+export interface RepoTree {
+  root: string;
+  isFile: boolean;
+  files: RepoFileEntry[];
+  truncated: boolean;
+}
+
 export interface DocumentMeta {
   id: string;
   name: string;

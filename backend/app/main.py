@@ -24,6 +24,7 @@ from .routers import chat as chat_router
 from .routers import documents as documents_router
 from .routers import mineru as mineru_router
 from .routers import models as models_router
+from .routers import repo as repo_router
 
 try:  # 运行环境若未安装 openai SDK，则退化为通用 Exception，仍能启动应用
     from openai import APIError
@@ -51,6 +52,7 @@ app.include_router(documents_router.router, prefix="/api")
 app.include_router(chat_router.router, prefix="/api")
 app.include_router(mineru_router.router, prefix="/api")
 app.include_router(models_router.router, prefix="/api")
+app.include_router(repo_router.router, prefix="/api")
 app.include_router(archive_router.router, prefix="/api")
 
 

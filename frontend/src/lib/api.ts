@@ -5,7 +5,7 @@
  * SSE / 流式接口不属于本模块，参见 `lib/sseClient.ts`。
  */
 
-import type { DocumentMeta, LlmProfile } from '@/types';
+import type { DocumentMeta, LlmProfile, RepoTree } from '@/types';
 
 export const API_BASE =
   ((import.meta as unknown as { env?: { VITE_API_BASE?: string } }).env?.VITE_API_BASE) ??
@@ -196,6 +196,22 @@ export async function listDocuments(): Promise<DocumentMeta[]> {
 export async function getDocument(id: string): Promise<DocumentMeta> {
   const data = await request<BackendDocumentMeta>(`/documents/${encodeURIComponent(id)}`);
   return adaptDoc(data);
+}
+
+/** GET /repo/tree?path=... — 列出本地仓库可读文本文件清单。 */
+export async function fetchRepoTree(path: string): Promise<RepoTree> {
+  const data = await request<{
+    root: string;
+    is_file: boolean;
+    files: { path: string; size: number }[];
+    truncated: boolean;
+  }>(`/repo/tree?path=${encodeURIComponent(path)}`);
+  return {
+    root: data.root,
+    isFile: data.is_file,
+    files: data.files,
+    truncated: data.truncated,
+  };
 }
 
 /** POST /documents/upload */

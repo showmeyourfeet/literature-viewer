@@ -199,6 +199,29 @@ def _resolve_archive_dir() -> Path:
     return (BACKEND_DIR / "archives").resolve()
 
 
+def _resolve_repo_roots() -> list[Path]:
+    """解析「本地仓库根目录」白名单。
+
+    本地仓库上下文（把代码仓库作为聊天上下文）只允许读取这些根目录之下的文件，
+    用于防止路径穿越读到任意系统文件。通过 ``LV_REPO_ROOTS`` 环境变量覆盖，
+    以 ``os.pathsep``（Linux/macOS 为 ``:``）分隔多个根；缺省为当前用户 home 目录。
+    """
+    override = os.environ.get("LV_REPO_ROOTS")
+    if override:
+        roots: list[Path] = []
+        for chunk in override.split(os.pathsep):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            try:
+                roots.append(Path(chunk).expanduser().resolve())
+            except OSError:
+                continue
+        if roots:
+            return roots
+    return [Path.home().resolve()]
+
+
 def _resolve_legacy_llm_profile() -> dict | None:
     """从旧版单 profile 环境变量构造 LLM profile；未配置密钥或模型时返回 None。"""
     api_key = _first_env("LV_LLM_API_KEY", "OPENAI_API_KEY")
@@ -484,6 +507,11 @@ MAX_UPLOAD_MB: int = _parse_positive_int(os.environ.get("LV_MAX_UPLOAD_MB"), 100
 MAX_CONTEXT_TOKENS: int = _parse_positive_int(
     os.environ.get("LV_MAX_CONTEXT_TOKENS"), 1_000_000
 )
+
+#: 本地仓库上下文允许读取的根目录白名单（绝对路径）。
+#: 把本地代码仓库作为聊天上下文时，只放行这些目录之下的文件，防止路径穿越。
+#: 通过 ``LV_REPO_ROOTS`` 覆盖（``os.pathsep`` 分隔）；缺省为当前用户 home 目录。
+REPO_ROOTS: list[Path] = _resolve_repo_roots()
 
 #: 从本地 .env 读取的默认 LLM profiles。前端启动时会同步这些配置。
 DEFAULT_LLM_PROFILES: list[dict]

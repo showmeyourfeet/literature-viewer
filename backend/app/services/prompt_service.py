@@ -32,6 +32,9 @@ FullGetter = Callable[[str, "int | None", "int | None"], list[tuple[int, str]]]
 MarkdownGetter = Callable[[str], "str | None"]
 """``(doc_id) -> markdown_text | None``。``None`` 表示该文档尚无 markdown 缓存。"""
 
+RepoGetter = Callable[[str, "list[str]", int], "tuple[str, dict]"]
+"""``(root, rel_files, max_tokens) -> (concatenated_text, meta)``。"""
+
 
 # MVP 阶段后端不做 doc-meta 反查，统一用通用占位符。
 _DEFAULT_TITLE = "this document"
@@ -330,6 +333,47 @@ def build(
 
     # pydantic 已通过 ContextMode 字面量约束 mode；理论上不可达。
     return _passthrough(req), {}  # pragma: no cover
+
+
+def build_repo_context(
+    req: ChatRequest,
+    get_repo_context: RepoGetter,
+) -> tuple[ChatMessage | None, dict]:
+    """根据 ``req.repo`` 读取本地仓库选中文件，构造一条 system 消息。
+
+    与 :func:`build` 正交：调用方拿到这条消息后自行决定插入位置（通常前置到
+    ``build`` 产出的 messages 之前）。``req.repo`` 为空或没有选中文件时返回
+    ``(None, {})``。
+
+    Returns:
+        ``(message_or_none, meta)``。``meta`` 透传 ``get_repo_context`` 返回的
+        ``repo_files`` / ``repo_skipped`` / ``repo_truncated`` 等信号。
+    """
+    repo = req.repo
+    if repo is None or not repo.files:
+        return None, {}
+
+    # 占位模式：用户在「代码仓库」开关里取消选用，但仍保留了选区。
+    # 不发送文件内容，只注入一条简短说明，省 token 又让模型知道有仓库可用。
+    if not repo.include_content:
+        sys_content = (
+            f"A local code repository is attached for reference "
+            f"({repo.root}, {len(repo.files)} files), but its file contents are "
+            f"omitted this turn. Ask the user to re-enable the repository context "
+            f"if you need to inspect the code."
+        )
+        return ChatMessage(role="system", content=sys_content), {"repo_placeholder": True}
+
+    text, meta = get_repo_context(repo.root, repo.files, req.max_context_tokens)
+    if not text.strip():
+        return None, meta
+
+    sys_content = (
+        "The user attached files from a local code repository for comparison "
+        "with the document. Repository files (each section starts with "
+        "`===== <relative-path> =====`):\n\n" + text
+    )
+    return ChatMessage(role="system", content=sys_content), meta
 
 
 def build_quick_action(

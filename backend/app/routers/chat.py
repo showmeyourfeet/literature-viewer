@@ -51,6 +51,7 @@ from ..services import (
     mineru_service,
     pdf_service,
     prompt_service,
+    repo_service,
 )
 from ..utils.sse import sse_event
 
@@ -127,6 +128,14 @@ async def _event_stream(req: ChatRequest, request: Request) -> AsyncIterator[byt
             pdf_service.get_full_text,
             mineru_service.read_markdown,
         )
+        # 本地仓库上下文（与 context_mode 正交）：前置为额外 system 消息。
+        repo_msg, repo_meta = prompt_service.build_repo_context(
+            req, repo_service.read_selection
+        )
+        if repo_msg is not None:
+            messages = [repo_msg, *messages]
+        if repo_meta:
+            meta = {**meta, **repo_meta}
     except (pdf_service.PdfParseError, FileNotFoundError, ValueError) as e:
         yield sse_event("error", {"message": scrub(str(e))})
         return
