@@ -15,7 +15,7 @@ import { toast } from 'sonner';
 import { fetchRepoTree, describeApiError } from '@/lib/api';
 import { useChatStore } from '@/stores/useChatStore';
 import { cn } from '@/lib/cn';
-import type { RepoFileEntry, RepoTree } from '@/types';
+import type { RepoFileEntry, RepoSlot, RepoTree } from '@/types';
 
 /** 估算 token：与后端 tokens.py 同源（4 字符 ≈ 1 token）。 */
 function estTokens(bytes: number): number {
@@ -218,21 +218,24 @@ function RepoTreeNode({
 
 interface Props {
   onClose: () => void;
+  /** 提供时为「编辑」模式：回填该来源并在确定时原地更新，而非新增。 */
+  editSlot?: RepoSlot;
 }
 
 /**
  * 本地代码仓库上下文选择器：输入一个目录 / 文件的绝对路径，加载可读文件清单，
- * 勾选后写入 chatStore.repoSelection，随后每次发送都会把这些文件作为上下文注入。
+ * 勾选后作为一个来源写入 chatStore.repoSlots，随后每次发送都会注入这些文件。
  */
-export function RepoPicker({ onClose }: Props) {
-  const existing = useChatStore((s) => s.repoSelection);
-  const setRepoSelection = useChatStore((s) => s.setRepoSelection);
+export function RepoPicker({ onClose, editSlot }: Props) {
+  const addRepoSlots = useChatStore((s) => s.addRepoSlots);
+  const updateRepoSlot = useChatStore((s) => s.updateRepoSlot);
+  const removeRepoSlot = useChatStore((s) => s.removeRepoSlot);
 
-  const [path, setPath] = useState(existing?.root ?? '');
+  const [path, setPath] = useState(editSlot?.root ?? '');
   const [loading, setLoading] = useState(false);
   const [tree, setTree] = useState<RepoTree | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [checked, setChecked] = useState<Set<string>>(new Set(existing?.files ?? []));
+  const [checked, setChecked] = useState<Set<string>>(new Set(editSlot?.files ?? []));
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
   const rootNode = useMemo(() => (tree ? buildTree(tree.files) : null), [tree]);
@@ -246,7 +249,7 @@ export function RepoPicker({ onClose }: Props) {
       const result = await fetchRepoTree(p);
       setTree(result);
       setCollapsed(new Set());
-      // 默认全选（与既有选区取交集，避免清掉用户之前的勾选）。
+      // 默认全选（与既有勾选取交集，避免清掉用户之前的勾选）。
       const prev = new Set(checked);
       const next = new Set<string>();
       for (const f of result.files) {
@@ -254,14 +257,6 @@ export function RepoPicker({ onClose }: Props) {
       }
       const finalChecked = next.size ? next : new Set(result.files.map((f) => f.path));
       setChecked(finalChecked);
-      // 加载成功即提交选区，让「代码仓库」开关立刻亮起（无需再点「确定」）。
-      // 之后用户可在列表里微调勾选并用「确定」重新提交子集。
-      if (result.files.length > 0) {
-        setRepoSelection({
-          root: result.root,
-          files: result.files.filter((f) => finalChecked.has(f.path)).map((f) => f.path),
-        });
-      }
       if (result.files.length === 0) toast.info('该路径下没有可读的文本/代码文件');
       if (result.truncated) toast.warning('文件过多，列表已截断');
     } catch (e) {
@@ -313,18 +308,23 @@ export function RepoPicker({ onClose }: Props) {
 
   function confirm() {
     if (!tree || checked.size === 0) {
-      setRepoSelection(null);
+      // 编辑模式下清空勾选 = 移除该来源；新增模式下直接关闭。
+      if (editSlot) removeRepoSlot(editSlot.id);
       onClose();
       return;
     }
     const files = tree.files.filter((f) => checked.has(f.path)).map((f) => f.path);
-    setRepoSelection({ root: tree.root, files });
+    if (editSlot) {
+      updateRepoSlot(editSlot.id, { root: tree.root, files });
+    } else {
+      addRepoSlots([{ id: crypto.randomUUID(), kind: 'repo', root: tree.root, files }]);
+    }
     toast.success(`已附加 ${files.length} 个文件作为仓库上下文`);
     onClose();
   }
 
   function clearSelection() {
-    setRepoSelection(null);
+    if (editSlot) removeRepoSlot(editSlot.id);
     onClose();
   }
 

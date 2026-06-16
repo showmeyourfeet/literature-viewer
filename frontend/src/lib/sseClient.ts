@@ -36,8 +36,8 @@ export interface StreamChatRequest {
   selection?: string | null;
   /** 默认 1000000（DeepSeek-V4 等 1M 上下文模型）；本地小模型由调用方覆盖。 */
   maxContextTokens?: number;
-  /** 可选：本地代码仓库上下文（与 contextMode 正交，叠加注入）。 */
-  repo?: (RepoSelection & { includeContent?: boolean }) | null;
+  /** 可选：本地代码仓库 / 文件上下文（与 contextMode 正交，多来源叠加注入）。 */
+  repos?: Array<RepoSelection & { includeContent?: boolean }>;
 }
 
 export interface QuickActionRequest {
@@ -222,13 +222,11 @@ export async function streamChat(
       current_page: req.currentPage ?? null,
       selection: req.selection ?? null,
       max_context_tokens: req.maxContextTokens ?? 1000000,
-      repo: req.repo
-        ? {
-            root: req.repo.root,
-            files: req.repo.files,
-            include_content: req.repo.includeContent ?? true,
-          }
-        : null,
+      repos: (req.repos ?? []).map((r) => ({
+        root: r.root,
+        files: r.files,
+        include_content: r.includeContent ?? true,
+      })),
     },
     handlers,
   );

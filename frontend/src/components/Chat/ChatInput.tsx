@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
-import { FolderGit2, ImagePlus, Send, Square, X } from 'lucide-react';
+import { FilePlus2, FolderGit2, ImagePlus, Plus, Send, Square, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useChatStore } from '@/stores/useChatStore';
 import { cn } from '@/lib/cn';
+import type { RepoSlot } from '@/types';
 import { ContextToggle } from './ContextToggle';
 import { ContextMeter } from './ContextMeter';
 import { RepoPicker } from './RepoPicker';
+import { FilePicker } from './FilePicker';
 
 /** 单张图片上限 10 MiB，避免 data URL 撑爆请求体 / localStorage。 */
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -26,12 +28,28 @@ export function ChatInput() {
   const [value, setValue] = useState('');
   const [images, setImages] = useState<string[]>([]);
   const [repoPickerOpen, setRepoPickerOpen] = useState(false);
+  const [editSlot, setEditSlot] = useState<RepoSlot | null>(null);
+  const [filePickerOpen, setFilePickerOpen] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
   const isStreaming = useChatStore((s) => s.isStreaming);
   const inputDraft = useChatStore((s) => s.inputDraft);
-  const repoSelection = useChatStore((s) => s.repoSelection);
-  const setRepoSelection = useChatStore((s) => s.setRepoSelection);
+  const repoSlots = useChatStore((s) => s.repoSlots);
+  const removeRepoSlot = useChatStore((s) => s.removeRepoSlot);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const attachRef = useRef<HTMLDivElement>(null);
+
+  // 点击展开菜单之外的区域时收起。
+  useEffect(() => {
+    if (!attachOpen) return;
+    function onDocClick(e: MouseEvent) {
+      if (attachRef.current && !attachRef.current.contains(e.target as Node)) {
+        setAttachOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [attachOpen]);
 
   // 「发送到对话」便捷粘贴：把选区文本追加进输入框并聚焦，由用户补充问题后再发送。
   useEffect(() => {
@@ -132,31 +150,49 @@ export function ChatInput() {
         </span>
       </div>
 
-      {repoSelection && (
-        <div className="mb-2 flex items-center gap-2">
-          <div className="flex max-w-full items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/10 px-2 py-1 text-[12px] text-ink-700">
-            <FolderGit2 size={13} className="shrink-0 text-accent" />
-            <span className="truncate" title={repoSelection.root}>
-              {repoSelection.root.split('/').filter(Boolean).pop() || repoSelection.root}
-            </span>
-            <span className="shrink-0 text-ink-400">· {repoSelection.files.length} 个文件</span>
-            <button
-              type="button"
-              onClick={() => setRepoPickerOpen(true)}
-              title="编辑仓库选区"
-              className="ml-0.5 shrink-0 rounded px-1 text-ink-400 transition hover:text-accent"
+      {repoSlots.length > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          {repoSlots.map((slot) => (
+            <div
+              key={slot.id}
+              className="flex max-w-full items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/10 px-2 py-1 text-[12px] text-ink-700"
             >
-              编辑
-            </button>
-            <button
-              type="button"
-              onClick={() => setRepoSelection(null)}
-              title="移除仓库上下文"
-              className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-ink-400 transition hover:bg-ink-900/10 hover:text-ink-700"
-            >
-              <X size={11} />
-            </button>
-          </div>
+              {slot.kind === 'repo' ? (
+                <FolderGit2 size={13} className="shrink-0 text-accent" />
+              ) : (
+                <FilePlus2 size={13} className="shrink-0 text-accent" />
+              )}
+              <span className="truncate" title={slot.root}>
+                {slot.kind === 'repo'
+                  ? slot.root.split('/').filter(Boolean).pop() || slot.root
+                  : `${slot.files.length} 个文件`}
+              </span>
+              {slot.kind === 'repo' && (
+                <span className="shrink-0 text-ink-400">· {slot.files.length} 个文件</span>
+              )}
+              {slot.kind === 'repo' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditSlot(slot);
+                    setRepoPickerOpen(true);
+                  }}
+                  title="编辑仓库选区"
+                  className="ml-0.5 shrink-0 rounded px-1 text-ink-400 transition hover:text-accent"
+                >
+                  编辑
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => removeRepoSlot(slot.id)}
+                title="移除此来源"
+                className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-ink-400 transition hover:bg-ink-900/10 hover:text-ink-700"
+              >
+                <X size={11} />
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
@@ -195,25 +231,64 @@ export function ChatInput() {
           className="hidden"
           onChange={onPickFiles}
         />
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          title="附加图片"
-          className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-accent/10 hover:text-accent"
-        >
-          <ImagePlus size={16} />
-        </button>
-        <button
-          type="button"
-          onClick={() => setRepoPickerOpen(true)}
-          title="附加本地仓库作为上下文"
-          className={cn(
-            'grid h-7 w-7 shrink-0 place-items-center rounded-lg transition hover:bg-accent/10 hover:text-accent',
-            repoSelection ? 'text-accent' : 'text-ink-400',
-          )}
-        >
-          <FolderGit2 size={16} />
-        </button>
+        {/* 「+」展开菜单：合并 文件 / 图片 / 代码仓库 三种附加方式，横向展开。 */}
+        <div ref={attachRef} className="flex shrink-0 items-center self-end">
+          <button
+            type="button"
+            onClick={() => setAttachOpen((o) => !o)}
+            title="附加内容"
+            className={cn(
+              'grid h-7 w-7 shrink-0 place-items-center rounded-lg transition hover:bg-accent/10 hover:text-accent',
+              attachOpen || repoSlots.length > 0 ? 'text-accent' : 'text-ink-400',
+            )}
+          >
+            <Plus size={17} className={cn('transition-transform', attachOpen && 'rotate-45')} />
+          </button>
+          <div
+            className={cn(
+              'flex items-center gap-1 overflow-hidden transition-all duration-200',
+              attachOpen ? 'ml-1 max-w-[120px] opacity-100' : 'max-w-0 opacity-0',
+            )}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setFilePickerOpen(true);
+                setAttachOpen(false);
+              }}
+              title="按路径附加单个文件"
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-accent/10 hover:text-accent"
+            >
+              <FilePlus2 size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                fileInputRef.current?.click();
+                setAttachOpen(false);
+              }}
+              title="附加图片（也可直接粘贴）"
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-accent/10 hover:text-accent"
+            >
+              <ImagePlus size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditSlot(null);
+                setRepoPickerOpen(true);
+                setAttachOpen(false);
+              }}
+              title="附加本地仓库作为上下文"
+              className={cn(
+                'grid h-7 w-7 shrink-0 place-items-center rounded-lg transition hover:bg-accent/10 hover:text-accent',
+                repoSlots.length > 0 ? 'text-accent' : 'text-ink-400',
+              )}
+            >
+              <FolderGit2 size={16} />
+            </button>
+          </div>
+        </div>
         <TextareaAutosize
           ref={textareaRef}
           value={value}
@@ -243,7 +318,16 @@ export function ChatInput() {
       </div>
 
       <ContextMeter />
-      {repoPickerOpen && <RepoPicker onClose={() => setRepoPickerOpen(false)} />}
+      {repoPickerOpen && (
+        <RepoPicker
+          editSlot={editSlot ?? undefined}
+          onClose={() => {
+            setRepoPickerOpen(false);
+            setEditSlot(null);
+          }}
+        />
+      )}
+      {filePickerOpen && <FilePicker onClose={() => setFilePickerOpen(false)} />}
     </div>
   );
 }

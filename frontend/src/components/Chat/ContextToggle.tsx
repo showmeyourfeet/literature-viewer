@@ -28,17 +28,18 @@ export function ContextToggle() {
   const contextMode = useChatStore((s) => s.contextMode);
   const setContextMode = useChatStore((s) => s.setContextMode);
   const selection = useChatStore((s) => s.selection);
-  const repoSelection = useChatStore((s) => s.repoSelection);
+  const repoSlots = useChatStore((s) => s.repoSlots);
   const repoContextEnabled = useChatStore((s) => s.repoContextEnabled);
   const setRepoContextEnabled = useChatStore((s) => s.setRepoContextEnabled);
 
-  // 「代码仓库」开关：未加载仓库时置灰禁用；加载成功后自动亮起，可手动取消。
-  const repoDisabled = !repoSelection;
-  const repoActive = !!repoSelection && repoContextEnabled;
+  // 「代码仓库」开关：未附加任何来源时置灰禁用；附加后自动亮起，可手动取消。
+  const repoFileCount = repoSlots.reduce((n, s) => n + s.files.length, 0);
+  const repoDisabled = repoSlots.length === 0;
+  const repoActive = repoSlots.length > 0 && repoContextEnabled;
   const repoHint = repoDisabled
-    ? '先通过文件夹图标「附加本地仓库」加载一个仓库'
+    ? '先通过「+」菜单附加本地文件或仓库'
     : repoActive
-      ? `已附加 ${repoSelection!.files.length} 个文件；点击取消选用（改发占位说明，不发内容）`
+      ? `已附加 ${repoSlots.length} 个来源 / ${repoFileCount} 个文件；点击取消选用（改发占位说明，不发内容）`
       : '当前未发送仓库内容（占位模式）；点击重新启用';
 
   return (

@@ -339,41 +339,75 @@ def build_repo_context(
     req: ChatRequest,
     get_repo_context: RepoGetter,
 ) -> tuple[ChatMessage | None, dict]:
-    """根据 ``req.repo`` 读取本地仓库选中文件，构造一条 system 消息。
+    """根据 ``req.repos`` 读取本地来源（仓库 / 散落文件）选中文件，构造一条 system 消息。
 
     与 :func:`build` 正交：调用方拿到这条消息后自行决定插入位置（通常前置到
-    ``build`` 产出的 messages 之前）。``req.repo`` 为空或没有选中文件时返回
-    ``(None, {})``。
+    ``build`` 产出的 messages 之前）。``req.repos`` 为空或都没有选中文件时返回
+    ``(None, {})``。多个来源逐个读取后拼成同一条 system 消息；``max_context_tokens``
+    作为共享预算在来源间递减，耗尽即停止追加后续来源内容。
 
     Returns:
-        ``(message_or_none, meta)``。``meta`` 透传 ``get_repo_context`` 返回的
-        ``repo_files`` / ``repo_skipped`` / ``repo_truncated`` 等信号。
+        ``(message_or_none, meta)``。``meta`` 汇总各来源的 ``repo_files`` /
+        ``repo_skipped`` / ``repo_truncated``；当全部来源都处于占位模式时带
+        ``repo_placeholder``。
     """
-    repo = req.repo
-    if repo is None or not repo.files:
+    repos = [r for r in req.repos if r.files]
+    if not repos:
         return None, {}
 
-    # 占位模式：用户在「代码仓库」开关里取消选用，但仍保留了选区。
-    # 不发送文件内容，只注入一条简短说明，省 token 又让模型知道有仓库可用。
-    if not repo.include_content:
-        sys_content = (
-            f"A local code repository is attached for reference "
-            f"({repo.root}, {len(repo.files)} files), but its file contents are "
-            f"omitted this turn. Ask the user to re-enable the repository context "
-            f"if you need to inspect the code."
+    content_sections: list[str] = []
+    placeholder_notes: list[str] = []
+    files_total = 0
+    skipped_total = 0
+    truncated_any = False
+    remaining = req.max_context_tokens
+
+    for repo in repos:
+        # 占位模式：用户在「代码仓库」开关里取消选用，但仍保留了来源。
+        # 不发送文件内容，只记一条简短说明，省 token 又让模型知道有来源可用。
+        if not repo.include_content:
+            placeholder_notes.append(f"{repo.root} ({len(repo.files)} files)")
+            continue
+        text, meta = get_repo_context(repo.root, repo.files, max(remaining, 0))
+        files_total += meta.get("repo_files", 0)
+        skipped_total += meta.get("repo_skipped", 0)
+        if meta.get("repo_truncated"):
+            truncated_any = True
+        if text.strip():
+            content_sections.append(text)
+            remaining -= estimate_tokens(text)
+            if remaining <= 0:
+                truncated_any = True
+                break
+
+    parts: list[str] = []
+    if content_sections:
+        parts.append(
+            "The user attached files from local code repositories for comparison "
+            "with the document. Repository files (each section starts with "
+            "`===== <relative-path> =====`):\n\n" + "\n\n".join(content_sections)
         )
-        return ChatMessage(role="system", content=sys_content), {"repo_placeholder": True}
+    if placeholder_notes:
+        parts.append(
+            "Additional sources are attached but their file contents are omitted "
+            "this turn: " + "; ".join(placeholder_notes) + ". Ask the user to "
+            "re-enable the repository context if you need to inspect them."
+        )
 
-    text, meta = get_repo_context(repo.root, repo.files, req.max_context_tokens)
-    if not text.strip():
-        return None, meta
+    if not parts:
+        return None, {}
 
-    sys_content = (
-        "The user attached files from a local code repository for comparison "
-        "with the document. Repository files (each section starts with "
-        "`===== <relative-path> =====`):\n\n" + text
-    )
-    return ChatMessage(role="system", content=sys_content), meta
+    meta_out: dict = {}
+    if files_total:
+        meta_out["repo_files"] = files_total
+    if skipped_total:
+        meta_out["repo_skipped"] = skipped_total
+    if truncated_any:
+        meta_out["repo_truncated"] = True
+    if placeholder_notes and not content_sections:
+        meta_out["repo_placeholder"] = True
+
+    return ChatMessage(role="system", content="\n\n".join(parts)), meta_out
 
 
 def build_quick_action(

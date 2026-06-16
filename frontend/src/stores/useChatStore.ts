@@ -21,7 +21,7 @@
 
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { ChatMessage, ChatThread, ContextMode, LlmProfile, RepoSelection } from '@/types';
+import type { ChatMessage, ChatThread, ContextMode, LlmProfile, RepoSelection, RepoSlot } from '@/types';
 import { streamChat } from '@/lib/sseClient';
 import { useSettingsStore } from './useSettingsStore';
 import { useDocumentStore } from './useDocumentStore';
@@ -136,14 +136,14 @@ interface ChatState {
   contextMode: ContextMode;
   selection: { text: string; page: number } | null;
   /**
-   * 本地代码仓库上下文（与 contextMode 正交）：选中后随每次发送一并注入，
-   * 直到用户清空。null = 未附加任何仓库。
+   * 本地代码仓库 / 文件上下文来源（与 contextMode 正交）：支持多个并存，
+   * 选中后随每次发送一并注入，直到用户逐个移除。空数组 = 未附加任何来源。
    */
-  repoSelection: RepoSelection | null;
+  repoSlots: RepoSlot[];
   /**
-   * 「代码仓库」开关是否启用。仅在 repoSelection 非空时有意义：
-   * true = 发送完整仓库内容；false = 只发占位说明、不发内容。
-   * 加载新仓库时自动置 true。
+   * 「代码仓库」开关是否启用。仅在 repoSlots 非空时有意义：
+   * true = 发送完整文件内容；false = 只发占位说明、不发内容。
+   * 新增来源时自动置 true。
    */
   repoContextEnabled: boolean;
   /**
@@ -174,8 +174,17 @@ interface ChatState {
   // -- 消息 / 流
   setContextMode: (mode: ContextMode) => void;
   setImageInfoMaxTurns: (n: number) => void;
-  /** 设置 / 清空本地仓库上下文选区。 */
-  setRepoSelection: (sel: RepoSelection | null) => void;
+  /**
+   * 新增来源槽位（仓库或文件）。仓库按 root 去重（同 root 覆盖更新），
+   * 文件按 root+files 去重。新增后自动启用「代码仓库」开关。
+   */
+  addRepoSlots: (slots: RepoSlot[]) => void;
+  /** 更新指定 id 的来源（用于「编辑仓库选区」）。 */
+  updateRepoSlot: (id: string, patch: { root: string; files: string[] }) => void;
+  /** 移除指定 id 的来源。 */
+  removeRepoSlot: (id: string) => void;
+  /** 清空所有来源。 */
+  clearRepoSlots: () => void;
   /** 切换「代码仓库」开关（启用 / 占位）。 */
   setRepoContextEnabled: (on: boolean) => void;
   /** 请求把文本注入聊天输入框（追加到已有内容后）。 */
@@ -256,7 +265,7 @@ export const useChatStore = create<ChatState>()(
         contextMode: ContextMode;
         currentPage: number | null;
         selection: string | null;
-        repo?: (RepoSelection & { includeContent?: boolean }) | null;
+        repos?: Array<RepoSelection & { includeContent?: boolean }>;
         assistantId: string;
         /** send 路径专用：发送后把 'selection' 上下文回落到 'page'。 */
         resetSelectionContext?: boolean;
@@ -284,7 +293,7 @@ export const useChatStore = create<ChatState>()(
             contextMode,
             currentPage,
             selection,
-            repo: params.repo ?? null,
+            repos: params.repos ?? [],
           },
           {
             signal: ac.signal,
@@ -344,7 +353,7 @@ export const useChatStore = create<ChatState>()(
       contextMode: 'full',
       imageInfoMaxTurns: 1,
       selection: null,
-      repoSelection: null,
+      repoSlots: [],
       repoContextEnabled: true,
       isStreaming: false,
       abortController: null,
@@ -413,9 +422,32 @@ export const useChatStore = create<ChatState>()(
         ),
 
       setContextMode: (contextMode) => set({ contextMode }),
-      setRepoSelection: (repoSelection) =>
-        // 加载新仓库时自动启用开关；清空时保留 enabled（按钮会因 repoSelection=null 置灰）。
-        set(repoSelection ? { repoSelection, repoContextEnabled: true } : { repoSelection }),
+      addRepoSlots: (incoming) =>
+        set((s) => {
+          const slots = [...s.repoSlots];
+          for (const slot of incoming) {
+            if (slot.kind === 'repo') {
+              // 同 root 的仓库视为重新加载 → 覆盖更新，避免重复 chip。
+              const i = slots.findIndex((x) => x.kind === 'repo' && x.root === slot.root);
+              if (i >= 0) slots[i] = slot;
+              else slots.push(slot);
+            } else {
+              const sig = `${slot.root}|${slot.files.join('|')}`;
+              const dup = slots.some(
+                (x) => x.kind === 'file' && `${x.root}|${x.files.join('|')}` === sig,
+              );
+              if (!dup) slots.push(slot);
+            }
+          }
+          return { repoSlots: slots, repoContextEnabled: true };
+        }),
+      updateRepoSlot: (id, patch) =>
+        set((s) => ({
+          repoSlots: s.repoSlots.map((x) => (x.id === id ? { ...x, ...patch } : x)),
+        })),
+      removeRepoSlot: (id) =>
+        set((s) => ({ repoSlots: s.repoSlots.filter((x) => x.id !== id) })),
+      clearRepoSlots: () => set({ repoSlots: [] }),
       setRepoContextEnabled: (repoContextEnabled) => set({ repoContextEnabled }),
       setImageInfoMaxTurns: (n) =>
         set({ imageInfoMaxTurns: Number.isFinite(n) && n >= 0 ? Math.floor(n) : 1 }),
@@ -551,9 +583,11 @@ export const useChatStore = create<ChatState>()(
           contextMode,
           currentPage,
           selection: selection?.text ?? null,
-          repo: get().repoSelection
-            ? { ...get().repoSelection!, includeContent: get().repoContextEnabled }
-            : null,
+          repos: get().repoSlots.map((slot) => ({
+            root: slot.root,
+            files: slot.files,
+            includeContent: get().repoContextEnabled,
+          })),
           assistantId: assistantMsg.id,
           resetSelectionContext: true,
         });
@@ -612,9 +646,11 @@ export const useChatStore = create<ChatState>()(
           contextMode: ctx.contextMode,
           currentPage: ctx.currentPage,
           selection: ctx.selection,
-          repo: get().repoSelection
-            ? { ...get().repoSelection!, includeContent: get().repoContextEnabled }
-            : null,
+          repos: get().repoSlots.map((slot) => ({
+            root: slot.root,
+            files: slot.files,
+            includeContent: get().repoContextEnabled,
+          })),
           assistantId: assistantMsg.id,
         });
       },
@@ -694,9 +730,11 @@ export const useChatStore = create<ChatState>()(
           contextMode: editedUser.contextMode ?? get().contextMode,
           currentPage: editedUser.pageRef ?? null,
           selection: editedUser.selectionRef ?? null,
-          repo: get().repoSelection
-            ? { ...get().repoSelection!, includeContent: get().repoContextEnabled }
-            : null,
+          repos: get().repoSlots.map((slot) => ({
+            root: slot.root,
+            files: slot.files,
+            includeContent: get().repoContextEnabled,
+          })),
           assistantId: assistantMsg.id,
         });
       },
@@ -704,7 +742,7 @@ export const useChatStore = create<ChatState>()(
     },
     {
       name: 'lv:chat',
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({
         // 持久化前剔除消息里的 base64 data URL：它们体积大，会撑爆
@@ -712,34 +750,48 @@ export const useChatStore = create<ChatState>()(
         threadsByDoc: stripInlineImages(s.threadsByDoc),
         activeThreadByDoc: s.activeThreadByDoc,
         contextMode: s.contextMode,
-        repoSelection: s.repoSelection,
+        repoSlots: s.repoSlots,
         repoContextEnabled: s.repoContextEnabled,
         imageInfoMaxTurns: s.imageInfoMaxTurns,
       }),
-      // v1 → v2 迁移：旧版 chatsByDoc[docId]: ChatMessage[] → 单 thread 列表
+      // v1 → v2：chatsByDoc[docId]: ChatMessage[] → 单 thread 列表；
+      // v2 → v3：单个 repoSelection → 多来源 repoSlots 数组。
       migrate: (persisted: unknown, version: number) => {
-        if (version >= 2) return persisted as Partial<ChatState>;
-        const old = (persisted ?? {}) as {
-          chatsByDoc?: Record<string, ChatMessage[]>;
-          contextMode?: ContextMode;
-        };
-        const threadsByDoc: Record<string, ChatThread[]> = {};
-        const activeThreadByDoc: Record<string, string> = {};
-        const now = Date.now();
-        for (const [docId, msgs] of Object.entries(old.chatsByDoc ?? {})) {
-          const firstUser = msgs.find((m) => m.role === 'user');
-          const title = firstUser ? deriveTitle(firstUser.content) : '新对话';
-          const t: ChatThread = {
-            id: newId(),
-            title,
-            messages: msgs,
-            createdAt: now,
-            updatedAt: now,
+        let data = (persisted ?? {}) as Record<string, unknown>;
+        if (version < 2) {
+          const old = data as {
+            chatsByDoc?: Record<string, ChatMessage[]>;
+            contextMode?: ContextMode;
           };
-          threadsByDoc[docId] = [t];
-          activeThreadByDoc[docId] = t.id;
+          const threadsByDoc: Record<string, ChatThread[]> = {};
+          const activeThreadByDoc: Record<string, string> = {};
+          const now = Date.now();
+          for (const [docId, msgs] of Object.entries(old.chatsByDoc ?? {})) {
+            const firstUser = msgs.find((m) => m.role === 'user');
+            const title = firstUser ? deriveTitle(firstUser.content) : '新对话';
+            const t: ChatThread = {
+              id: newId(),
+              title,
+              messages: msgs,
+              createdAt: now,
+              updatedAt: now,
+            };
+            threadsByDoc[docId] = [t];
+            activeThreadByDoc[docId] = t.id;
+          }
+          data = { threadsByDoc, activeThreadByDoc, contextMode: old.contextMode ?? 'full' };
         }
-        return { threadsByDoc, activeThreadByDoc, contextMode: old.contextMode ?? 'full' };
+        if (!('repoSlots' in data)) {
+          const sel = (data as { repoSelection?: RepoSelection | null }).repoSelection;
+          data = {
+            ...data,
+            repoSlots: sel
+              ? [{ id: newId(), kind: 'repo' as const, root: sel.root, files: sel.files }]
+              : [],
+          };
+          delete data.repoSelection;
+        }
+        return data as Partial<ChatState>;
       },
     },
   ),

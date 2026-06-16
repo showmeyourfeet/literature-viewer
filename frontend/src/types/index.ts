@@ -10,6 +10,22 @@ export interface RepoSelection {
   files: string[];
 }
 
+export type RepoSlotKind = 'repo' | 'file';
+
+/**
+ * 一个上下文来源槽位（支持多个并存）：
+ * - `repo`：一个本地仓库目录 + 勾选的相对文件；
+ * - `file`：单个文件（root 为其父目录，files 为 `[文件名]`）。
+ */
+export interface RepoSlot {
+  id: string;
+  kind: RepoSlotKind;
+  /** 解析后的绝对根目录。 */
+  root: string;
+  /** 相对 root 的 POSIX 风格文件路径列表。 */
+  files: string[];
+}
+
 /** 仓库文件树中的一个文件项。 */
 export interface RepoFileEntry {
   path: string;

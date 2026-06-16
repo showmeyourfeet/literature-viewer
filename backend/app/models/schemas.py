@@ -118,8 +118,9 @@ class ChatRequest(BaseModel):
     # 默认 1M：覆盖 DeepSeek-V4（1M）、Gemini 1.5 Pro（1M / 2M）等长上下文模型；
     # 本地小模型（context < 32K）调用方传更小的值即可。
     max_context_tokens: int = 1_000_000
-    # 可选：本地代码仓库上下文（与 context_mode 正交，叠加注入为额外 system 消息）。
-    repo: RepoSelection | None = None
+    # 可选：本地代码仓库 / 文件上下文（与 context_mode 正交，叠加注入为额外 system 消息）。
+    # 支持多个来源并存，后端逐个读取后合并为一条 system 消息。
+    repos: list[RepoSelection] = Field(default_factory=list)
 
 
 class QuickActionRequest(BaseModel):
