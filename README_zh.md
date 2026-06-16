@@ -91,7 +91,29 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - **布局**：左右 / 上下 / 对调 / 拖拽改比例 / 重置 / 持久化到 `lv:layout`
 - **主题**：6 种内置主题（Paper / Solarized Light / Sepia / Solarized Dark / Slate / Nord）+ 持久化
 - **快捷键**：`Ctrl/Cmd+\`、`Ctrl/Cmd+Shift+X`、`Ctrl/Cmd+,`、`Ctrl/Cmd+O`、`Esc`
+- **多对话 Tab**：同一文档下可开多条互相独立的对话 tab（`ChatTabs`），各自独立的历史与上下文；新建 / 关闭 / 重命名，持久化到 `lv:chat`
+- **MinerU 全文**：`full` 模式优先使用 MinerU 解析出的 Markdown（保留 LaTeX 公式与结构），并剔除 References 章节省 token，缺失时回落到 PyMuPDF 文本
+- **Codex / Responses API**：profile 可走 Responses API，带 reasoning-effort / summary 控制；流式思考摘要以可折叠的「思考过程」块展示
+- **重新生成 / 编辑重发**：可重生成任意 assistant 回复，或修改某条历史 user 消息后重发；上下文用量条按模型窗口估算 prompt token
+- **公式源码内联**：点击渲染后的公式即可就地展开其 LaTeX 源
+- **图片保留轮数**：可设置图片在上下文中保留几轮，超过后自动替换为文字占位（省 token）
+- **对话归档**：一键「归档」把当前 thread 发给 LLM，生成一份详尽的 Markdown 复盘笔记，落盘到 `backend/archives/`
+- **本地代码上下文**：通过合并后的「+」附加菜单，把本地仓库和/或散落文件作为对话上下文——目录树可折叠、支持整目录勾选，多个来源可并存（多 slot），带 token 估算与开关（占位模式）
+- **悬浮对照窗**：把任意 assistant 回答弹出为可拖拽、可缩放的悬浮卡片（实时读取消息，消息被删自动关闭），免去来回滚动即可并排对照多个回答
 - **后端安全**：默认 `127.0.0.1:8000`、CORS 仅放行 `localhost:5173 / 127.0.0.1:5173`、`api_key` 不落盘 / 不进日志（仅记录 `base_url` 主机名 + `model` 名）
+
+## 功能时间线
+
+- **2026-06-16** — 悬浮对照窗（弹出回答并排比较）；多 slot 仓库/文件上下文 + 合并的「+」附加菜单；仓库选择器支持目录树折叠与整目录勾选。
+- **2026-06-09** — 支持把本地代码仓库作为对话上下文。
+- **2026-06-08** — 点击公式就地展开 LaTeX 源。
+- **2026-06-04** — 一键把对话归档为 AI 撰写的 Markdown 复盘笔记。
+- **2026-06-03** — 消息重新生成 / 编辑重发；上下文用量条。
+- **2026-06-01** — 划词「翻译」结果不再进入后续对话上下文。
+- **2026-05-31** — 图片按轮数保留控制；「发送到对话」把摘录粘贴进输入框。
+- **2026-05-30** — 图像输入打通两条 LLM 路径 + UI 刷新；顶栏可展开模型选择器；单 profile 容纳多模型并支持快速调 reasoning-effort。
+- **2026-05-29** — Codex（Responses API）profile 支持；英文 README 提升为主入口。
+- **2026-05-28** — 初始 MVP：上传 / 阅读 / 划词 / 流式对话 / 多模型切换 / 可换布局 / 主题，外加 Markdown 阅读视图（TOC + 源码导航）、多对话 tab 与 MinerU 全文解析。
 
 ## 已知限制
 
@@ -104,7 +126,6 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - ChromaDB RAG（替换 `full` 模式的字符截断实现）
 - 截图询问（一键「框选发送到对话」；手动附加图片已实现）
 - Marker / Nougat 双栏与公式增强
-- 同一文档下多对话分支
 - 缩略图侧栏
 - Tauri 桌面打包
 

@@ -91,7 +91,29 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - **Layout**: left/right, top/bottom, swap, drag to resize, reset, persisted to `lv:layout`
 - **Themes**: 6 built-in themes (Paper / Solarized Light / Sepia / Solarized Dark / Slate / Nord) + persistence
 - **Shortcuts**: `Ctrl/Cmd+\`, `Ctrl/Cmd+Shift+X`, `Ctrl/Cmd+,`, `Ctrl/Cmd+O`, `Esc`
+- **Multi-thread conversations**: multiple independent chat tabs per document (`ChatTabs`), each with its own history and context; new / close / rename, persisted to `lv:chat`
+- **MinerU full text**: `full` mode prefers MinerU-parsed Markdown (keeps LaTeX formulas + structure) and strips References sections to save tokens, falling back to PyMuPDF text
+- **Codex / Responses API**: profiles can target the Responses API with reasoning-effort / summary controls; streamed reasoning is shown as a collapsible "thinking" block
+- **Regenerate / edit & resend**: regenerate any assistant reply, or edit a past user message and resend; a context-usage meter estimates prompt tokens against the model window
+- **Inline formula source**: click a rendered formula to expand its LaTeX source in place
+- **Image retention turns**: choose how many turns images stay in context before being replaced by a text placeholder (saves tokens)
+- **Conversation archive**: one-click "archive" sends the current thread to the LLM to generate a thorough Markdown review note, saved under `backend/archives/`
+- **Local code context**: attach local repositories and/or individual files as chat context through a merged "+" attach menu — collapsible directory tree with folder-level select, multiple coexisting sources (multi-slot), token estimate, and an on/off toggle (placeholder mode)
+- **Pop-out compare**: pop any assistant answer into a draggable, resizable floating card (reads the message live, auto-closes if the message is deleted) to compare answers side by side without scrolling back and forth
 - **Backend security**: default `127.0.0.1:8000`, CORS only allows `localhost:5173 / 127.0.0.1:5173`, `api_key` is never persisted / never logged (only the `base_url` hostname + `model` name are recorded)
+
+## Feature timeline
+
+- **2026-06-16** — Pop-out floating cards for side-by-side answer comparison; multi-slot repo/file context with a merged "+" attach menu; collapsible directory tree with folder-level selection in the repo picker.
+- **2026-06-09** — Attach a local code repository as chat context.
+- **2026-06-08** — Click a formula to expand its LaTeX source inline.
+- **2026-06-04** — One-click archive of a conversation into an AI-written Markdown review note.
+- **2026-06-03** — Message regenerate / edit-and-resend; context-usage meter.
+- **2026-06-01** — Translate quick-action kept out of the ongoing chat context.
+- **2026-05-31** — Image retention-by-turns control; "send to chat" pastes the excerpt into the input box.
+- **2026-05-30** — Image input wired across both LLM paths + UI refresh; expandable top-bar model picker; one profile holds many models with quick reasoning-effort control.
+- **2026-05-29** — Codex (Responses API) profile support; English README promoted to the main entry.
+- **2026-05-28** — Initial MVP: upload / read / text-selection / streaming chat / multi-model switching / switchable layouts / themes, plus the Markdown reader view (TOC + source navigation), multi-thread conversations, and MinerU full-text parsing.
 
 ## Known limitations
 
@@ -104,7 +126,6 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - ChromaDB RAG (to replace the character-truncation implementation of `full` mode)
 - Screenshot questions (one-click "send region to chat"; manual image attachment already shipped)
 - Marker / Nougat two-column and formula enhancements
-- Multiple conversation branches per document
 - Thumbnail sidebar
 - Tauri desktop packaging
 
