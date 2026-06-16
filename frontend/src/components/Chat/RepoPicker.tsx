@@ -1,11 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, FolderSearch, Loader2, X, XCircle } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Folder,
+  FolderSearch,
+  Loader2,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { fetchRepoTree, describeApiError } from '@/lib/api';
 import { useChatStore } from '@/stores/useChatStore';
 import { cn } from '@/lib/cn';
-import type { RepoTree } from '@/types';
+import type { RepoFileEntry, RepoTree } from '@/types';
 
 /** 估算 token：与后端 tokens.py 同源（4 字符 ≈ 1 token）。 */
 function estTokens(bytes: number): number {
@@ -22,6 +32,188 @@ function fmtBytes(n: number): string {
   if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${n} B`;
+}
+
+/** 目录树节点：目录聚合了其下所有文件路径（递归）与总字节数，便于整目录勾选与统计。 */
+interface RepoDirNode {
+  kind: 'dir';
+  name: string;
+  path: string;
+  children: RepoNode[];
+  filePaths: string[];
+  size: number;
+}
+interface RepoFileNode {
+  kind: 'file';
+  name: string;
+  path: string;
+  size: number;
+}
+type RepoNode = RepoDirNode | RepoFileNode;
+
+/** 把后端返回的扁平文件清单（相对 POSIX 路径）还原成目录树。 */
+function buildTree(files: RepoFileEntry[]): RepoDirNode {
+  const root: RepoDirNode = { kind: 'dir', name: '', path: '', children: [], filePaths: [], size: 0 };
+  const dirMap = new Map<string, RepoDirNode>([['', root]]);
+
+  for (const f of files) {
+    const parts = f.path.split('/');
+    let parent = root;
+    let prefix = '';
+    for (let i = 0; i < parts.length - 1; i++) {
+      prefix = prefix ? `${prefix}/${parts[i]}` : parts[i];
+      let dir = dirMap.get(prefix);
+      if (!dir) {
+        dir = { kind: 'dir', name: parts[i], path: prefix, children: [], filePaths: [], size: 0 };
+        dirMap.set(prefix, dir);
+        parent.children.push(dir);
+      }
+      parent = dir;
+    }
+    parent.children.push({ kind: 'file', name: parts[parts.length - 1], path: f.path, size: f.size });
+  }
+
+  // 目录在前、文件在后，各自按名称排序；同时自底向上聚合文件路径与字节数。
+  function finalize(dir: RepoDirNode) {
+    dir.children.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === 'dir' ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    for (const c of dir.children) {
+      if (c.kind === 'dir') {
+        finalize(c);
+        dir.filePaths.push(...c.filePaths);
+        dir.size += c.size;
+      } else {
+        dir.filePaths.push(c.path);
+        dir.size += c.size;
+      }
+    }
+  }
+  finalize(root);
+  return root;
+}
+
+/** 收集树中所有目录路径，用于「全部折叠」。 */
+function collectDirPaths(dir: RepoDirNode, out: string[] = []): string[] {
+  for (const c of dir.children) {
+    if (c.kind === 'dir') {
+      out.push(c.path);
+      collectDirPaths(c, out);
+    }
+  }
+  return out;
+}
+
+/** 支持半选（indeterminate）态的复选框。 */
+function TriCheckbox({
+  checked,
+  indeterminate,
+  onChange,
+}: {
+  checked: boolean;
+  indeterminate: boolean;
+  onChange: () => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={checked}
+      onChange={onChange}
+      onClick={(e) => e.stopPropagation()}
+      className="shrink-0 accent-accent"
+    />
+  );
+}
+
+interface TreeNodeProps {
+  node: RepoNode;
+  depth: number;
+  checked: Set<string>;
+  collapsed: Set<string>;
+  onToggleFile: (path: string) => void;
+  onToggleDir: (node: RepoDirNode, on: boolean) => void;
+  onToggleCollapse: (path: string) => void;
+}
+
+/** 递归渲染一个树节点：目录可折叠、整目录勾选；文件保持单独勾选。 */
+function RepoTreeNode({
+  node,
+  depth,
+  checked,
+  collapsed,
+  onToggleFile,
+  onToggleDir,
+  onToggleCollapse,
+}: TreeNodeProps) {
+  if (node.kind === 'file') {
+    return (
+      <label
+        style={{ paddingLeft: depth * 16 + 12 }}
+        className="flex cursor-pointer items-center gap-2 rounded-md py-1.5 pr-3 text-[13px] hover:bg-ink-50"
+      >
+        <input
+          type="checkbox"
+          checked={checked.has(node.path)}
+          onChange={() => onToggleFile(node.path)}
+          className="shrink-0 accent-accent"
+        />
+        <FileText size={13} className="shrink-0 text-ink-300" />
+        <span className="min-w-0 flex-1 truncate text-ink-700">{node.name}</span>
+        <span className="shrink-0 text-[11px] tabular-nums text-ink-400">
+          ~{fmtTokens(estTokens(node.size))} tok
+        </span>
+      </label>
+    );
+  }
+
+  const total = node.filePaths.length;
+  const sel = node.filePaths.reduce((n, p) => (checked.has(p) ? n + 1 : n), 0);
+  const allChecked = total > 0 && sel === total;
+  const indeterminate = sel > 0 && sel < total;
+  const isCollapsed = collapsed.has(node.path);
+
+  return (
+    <div>
+      <div
+        style={{ paddingLeft: depth * 16 }}
+        className="flex cursor-pointer items-center gap-1.5 rounded-md py-1.5 pr-3 text-[13px] hover:bg-ink-50"
+        onClick={() => onToggleCollapse(node.path)}
+      >
+        <span className="grid h-4 w-4 shrink-0 place-items-center text-ink-400">
+          {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+        </span>
+        <TriCheckbox
+          checked={allChecked}
+          indeterminate={indeterminate}
+          onChange={() => onToggleDir(node, !allChecked)}
+        />
+        <Folder size={13} className="shrink-0 text-accent/70" />
+        <span className="min-w-0 flex-1 truncate font-medium text-ink-700">{node.name}</span>
+        <span className="shrink-0 text-[11px] tabular-nums text-ink-400">
+          {sel}/{total}
+        </span>
+      </div>
+      {!isCollapsed &&
+        node.children.map((child) => (
+          <RepoTreeNode
+            key={child.path}
+            node={child}
+            depth={depth + 1}
+            checked={checked}
+            collapsed={collapsed}
+            onToggleFile={onToggleFile}
+            onToggleDir={onToggleDir}
+            onToggleCollapse={onToggleCollapse}
+          />
+        ))}
+    </div>
+  );
 }
 
 interface Props {
@@ -41,6 +233,9 @@ export function RepoPicker({ onClose }: Props) {
   const [tree, setTree] = useState<RepoTree | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set(existing?.files ?? []));
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+
+  const rootNode = useMemo(() => (tree ? buildTree(tree.files) : null), [tree]);
 
   async function load() {
     const p = path.trim();
@@ -50,6 +245,7 @@ export function RepoPicker({ onClose }: Props) {
     try {
       const result = await fetchRepoTree(p);
       setTree(result);
+      setCollapsed(new Set());
       // 默认全选（与既有选区取交集，避免清掉用户之前的勾选）。
       const prev = new Set(checked);
       const next = new Set<string>();
@@ -89,6 +285,30 @@ export function RepoPicker({ onClose }: Props) {
 
   function setAll(on: boolean) {
     setChecked(on && tree ? new Set(tree.files.map((f) => f.path)) : new Set());
+  }
+
+  function toggleDir(node: RepoDirNode, on: boolean) {
+    setChecked((prev) => {
+      const next = new Set(prev);
+      for (const p of node.filePaths) {
+        if (on) next.add(p);
+        else next.delete(p);
+      }
+      return next;
+    });
+  }
+
+  function toggleCollapse(p: string) {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(p)) next.delete(p);
+      else next.add(p);
+      return next;
+    });
+  }
+
+  function setAllCollapsed(on: boolean) {
+    setCollapsed(on && rootNode ? new Set(collectDirPaths(rootNode)) : new Set());
   }
 
   function confirm() {
@@ -189,6 +409,13 @@ export function RepoPicker({ onClose }: Props) {
               {tree.root}
             </span>
             <div className="flex shrink-0 items-center gap-3 pl-3">
+              <button type="button" onClick={() => setAllCollapsed(false)} className="hover:text-accent">
+                展开
+              </button>
+              <button type="button" onClick={() => setAllCollapsed(true)} className="hover:text-accent">
+                折叠
+              </button>
+              <span className="text-ink-200">|</span>
               <button type="button" onClick={() => setAll(true)} className="hover:text-accent">
                 全选
               </button>
@@ -207,22 +434,17 @@ export function RepoPicker({ onClose }: Props) {
               （仅放行 LV_REPO_ROOTS 白名单内的目录，默认你的 home 目录）
             </div>
           )}
-          {tree?.files.map((f) => (
-            <label
-              key={f.path}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-1.5 text-[13px] hover:bg-ink-50"
-            >
-              <input
-                type="checkbox"
-                checked={checked.has(f.path)}
-                onChange={() => toggle(f.path)}
-                className="accent-accent"
-              />
-              <span className="min-w-0 flex-1 truncate text-ink-700">{f.path}</span>
-              <span className="shrink-0 text-[11px] tabular-nums text-ink-400">
-                ~{fmtTokens(estTokens(f.size))} tok
-              </span>
-            </label>
+          {rootNode?.children.map((child) => (
+            <RepoTreeNode
+              key={child.path}
+              node={child}
+              depth={0}
+              checked={checked}
+              collapsed={collapsed}
+              onToggleFile={toggle}
+              onToggleDir={toggleDir}
+              onToggleCollapse={toggleCollapse}
+            />
           ))}
         </div>
 
