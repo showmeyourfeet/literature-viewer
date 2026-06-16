@@ -1,9 +1,10 @@
-import { Bot, Check, Copy, Pencil, RotateCcw, User, X } from 'lucide-react';
+import { Bot, Check, Copy, Pencil, PictureInPicture2, RotateCcw, User, X } from 'lucide-react';
 import type { ChatMessage } from '@/types';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { cn } from '@/lib/cn';
 import { useState } from 'react';
 import { useChatStore } from '@/stores/useChatStore';
+import { usePopoutStore } from '@/stores/usePopoutStore';
 
 export function MessageBubble({
   message,
@@ -24,6 +25,8 @@ export function MessageBubble({
   const busy = useChatStore((s) => s.isStreaming);
   const regenerate = useChatStore((s) => s.regenerate);
   const editAndResend = useChatStore((s) => s.editAndResend);
+  const togglePopout = usePopoutStore((s) => s.toggle);
+  const popped = usePopoutStore((s) => s.cards.some((c) => c.messageId === message.id));
 
   function startEdit() {
     setDraft(message.content);
@@ -54,6 +57,8 @@ export function MessageBubble({
         isUser ? 'bg-transparent' : 'bg-ink-50/60',
         // 错误态：整条气泡套红色环 + 浅红底，让视觉一眼识别。
         isError && 'rounded-md bg-rose-50/40 ring-1 ring-rose-300/60',
+        // 已弹出为悬浮窗：左侧高亮一条，提示该回答正在悬浮对照。
+        popped && !isError && 'rounded-md ring-1 ring-accent/30',
       )}
     >
       <div
@@ -209,6 +214,16 @@ export function MessageBubble({
                 Regenerate
               </BubbleAction>
             )}
+            {!isUser && (
+              <BubbleAction
+                onClick={() => togglePopout({ docId, threadId, messageId: message.id })}
+                title={popped ? '关闭悬浮对照窗' : '弹出为悬浮窗，便于对照'}
+                active={popped}
+              >
+                <PictureInPicture2 size={12} />
+                {popped ? '已弹出' : 'Pop out'}
+              </BubbleAction>
+            )}
           </div>
         )}
       </div>
@@ -221,11 +236,13 @@ function BubbleAction({
   onClick,
   disabled,
   title,
+  active,
 }: {
   children: React.ReactNode;
   onClick: () => void;
   disabled?: boolean;
   title?: string;
+  active?: boolean;
 }) {
   return (
     <button
@@ -235,6 +252,7 @@ function BubbleAction({
       title={title}
       className={cn(
         'flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-500 hover:bg-ink-100 hover:text-ink-700',
+        active && 'bg-accent/10 text-accent hover:bg-accent/15 hover:text-accent',
         disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-ink-500',
       )}
     >

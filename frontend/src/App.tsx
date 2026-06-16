@@ -4,6 +4,7 @@ import { TopHeader } from '@/components/Header/TopHeader';
 import { Workspace } from '@/components/Workspace/Workspace';
 import { SettingsModal } from '@/components/Settings/SettingsModal';
 import { HistoryDrawer } from '@/components/History/HistoryDrawer';
+import { PopoutLayer } from '@/components/Chat/PopoutLayer';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useDocumentStore } from '@/stores/useDocumentStore';
 import { applyTheme } from '@/lib/themes';
@@ -40,6 +41,7 @@ export function App() {
       </main>
       <SettingsModal />
       <HistoryDrawer />
+      <PopoutLayer />
       <Toaster position="bottom-right" richColors closeButton />
     </div>
   );
