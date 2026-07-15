@@ -1,14 +1,33 @@
 # Literature Viewer
 
+[English](./README.md) · **简体中文**
+
+可换布局、可换模型的本地论文阅读 + AI 对话工具。
+
+> 当前状态：**MVP 可用**。FastAPI 后端与 React + Vite 前端已全量接通：上传 / 浏览 / 划词 / 对话 / 多模型切换均走真实 API；前端 `npm run lint`（即 `tsc --noEmit`）零错误，后端 `python -m compileall app` 通过。
+
 ## Electron 桌面版
 
-Literature Viewer 现在可作为自包含 Electron 应用发布。桌面程序会启动内置的 FastAPI
-后端、等待健康检查通过，再打开原有 React 界面；最终用户无需另装 Python、Node.js 或
-`uv`，现有 PDF 阅读、Markdown/MinerU、划词操作、流式聊天、多模型、会话归档、本地仓库
-上下文和悬浮对照等功能均继续使用原有前后端实现。
+[v0.0.1](https://github.com/showmeyourfeet/literature-viewer/releases/tag/v0.0.1) 是首个自包含
+Electron 版本。桌面程序会启动内置的 FastAPI 后端、等待健康检查通过，再打开原有 React
+界面；最终用户无需另装 Python、Node.js 或 `uv`。PDF 阅读、Markdown/MinerU、划词操作、
+流式聊天、多模型、会话归档、本地仓库上下文和悬浮对照等功能均继续使用原有前后端实现。
 
-- Windows x86_64：下载并运行 `literature-viewer-x86_64.exe`（便携版）。
-- Debian/Ubuntu amd64：下载后执行 `sudo apt install ./literature-viewer-amd64.deb`。
+| 产物 | 下载 | 运行 / 安装 |
+| --- | --- | --- |
+| Windows x86_64 便携版 | [`literature-viewer-x86_64.exe`](https://github.com/showmeyourfeet/literature-viewer/releases/download/v0.0.1/literature-viewer-x86_64.exe) | 直接运行下载的可执行文件。 |
+| Debian/Ubuntu amd64 安装包 | [`literature-viewer-amd64.deb`](https://github.com/showmeyourfeet/literature-viewer/releases/download/v0.0.1/literature-viewer-amd64.deb) | `sudo apt install ./literature-viewer-amd64.deb` |
+| 标签源码 | [Source code.zip](https://github.com/showmeyourfeet/literature-viewer/archive/refs/tags/v0.0.1.zip) · [Source code.tar.gz](https://github.com/showmeyourfeet/literature-viewer/archive/refs/tags/v0.0.1.tar.gz) | 按下方开发与打包说明自行构建。 |
+
+已打包应用的 SHA-256 校验值：
+
+```text
+7A628539206EE41F5490C5C370E439951A5AF701F20EC4D7C743162C44034836  literature-viewer-x86_64.exe
+BD490FBB626761EAA7089521811EC2DC82B5C376F86631470228944239738B1B  literature-viewer-amd64.deb
+```
+
+Windows 可执行文件尚未进行代码签名，因此首次启动时 SmartScreen 可能弹出警告；请核对
+发布来源后，选择“更多信息 → 仍要运行”。
 
 桌面数据写入 Electron 用户数据目录，不写入只读安装目录。PDF 与解析缓存位于
 `storage`，对话归档位于 `archives`，模型配置写入该目录的 `.env`。浏览器开发模式及其
@@ -29,12 +48,6 @@ npm run dist:linux    # release/literature-viewer-amd64.deb
 两个发布命令都会先构建前端、用 PyInstaller 封装平台原生后端，再由 electron-builder
 生成安装包。推送 `v*` 标签会在 GitHub Actions 中构建 Windows 与 Ubuntu 产物并创建
 对应 Release。
-
-[English](./README.md) · **简体中文**
-
-可换布局、可换模型的本地论文阅读 + AI 对话工具。
-
-> 当前状态：**MVP 可用**。FastAPI 后端与 React + Vite 前端已全量接通：上传 / 浏览 / 划词 / 对话 / 多模型切换均走真实 API；前端 `npm run lint`（即 `tsc --noEmit`）零错误，后端 `python -m compileall app` 通过。
 
 ## 仓库结构
 

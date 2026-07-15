@@ -8,13 +8,26 @@ A local paper-reading + AI-chat tool with switchable layouts and switchable mode
 
 ## Desktop app
 
-Literature Viewer is distributed as a self-contained Electron application. The desktop build starts
-its bundled FastAPI backend on an available loopback port, waits for the health check, and then opens
-the existing React interface. End users do not need to install Python, Node.js, or `uv`.
+[v0.0.1](https://github.com/showmeyourfeet/literature-viewer/releases/tag/v0.0.1) is the first
+self-contained Electron release. It starts the bundled FastAPI backend on an available loopback
+port, waits for the health check, and then opens the existing React interface. End users do not need
+to install Python, Node.js, or `uv`.
 
-- Windows x86_64: download `literature-viewer-x86_64.exe` and run the portable application.
-- Debian/Ubuntu amd64: download `literature-viewer-amd64.deb` and install it with
-  `sudo apt install ./literature-viewer-amd64.deb`.
+| Package | Download | Run / install |
+| --- | --- | --- |
+| Windows x86_64 portable app | [`literature-viewer-x86_64.exe`](https://github.com/showmeyourfeet/literature-viewer/releases/download/v0.0.1/literature-viewer-x86_64.exe) | Run the downloaded executable. |
+| Debian/Ubuntu amd64 package | [`literature-viewer-amd64.deb`](https://github.com/showmeyourfeet/literature-viewer/releases/download/v0.0.1/literature-viewer-amd64.deb) | `sudo apt install ./literature-viewer-amd64.deb` |
+| Tagged source | [Source code.zip](https://github.com/showmeyourfeet/literature-viewer/archive/refs/tags/v0.0.1.zip) · [Source code.tar.gz](https://github.com/showmeyourfeet/literature-viewer/archive/refs/tags/v0.0.1.tar.gz) | Follow the development and packaging instructions below. |
+
+SHA-256 checksums for the packaged applications:
+
+```text
+7A628539206EE41F5490C5C370E439951A5AF701F20EC4D7C743162C44034836  literature-viewer-x86_64.exe
+BD490FBB626761EAA7089521811EC2DC82B5C376F86631470228944239738B1B  literature-viewer-amd64.deb
+```
+
+The Windows executable is not code-signed. Windows SmartScreen may therefore show a warning on the
+first launch; review the publisher information before choosing **More info → Run anyway**.
 
 Desktop data is kept outside the installation directory. PDFs and parse caches live under the
 Electron user-data directory, conversation archives live in its `archives` folder, and saved model
