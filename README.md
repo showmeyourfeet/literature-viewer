@@ -6,6 +6,21 @@ A local paper-reading + AI-chat tool with switchable layouts and switchable mode
 
 > Status: **MVP ready**. The FastAPI backend and React + Vite frontend are fully wired together: upload / browse / text-selection / chat / multi-model switching all run against real APIs. The frontend passes `npm run lint` (i.e. `tsc --noEmit`) with zero errors, and the backend passes `python -m compileall app`.
 
+## Desktop app
+
+Literature Viewer is distributed as a self-contained Electron application. The desktop build starts
+its bundled FastAPI backend on an available loopback port, waits for the health check, and then opens
+the existing React interface. End users do not need to install Python, Node.js, or `uv`.
+
+- Windows x86_64: download `literature-viewer-x86_64.exe` and run the portable application.
+- Debian/Ubuntu amd64: download `literature-viewer-amd64.deb` and install it with
+  `sudo apt install ./literature-viewer-amd64.deb`.
+
+Desktop data is kept outside the installation directory. PDFs and parse caches live under the
+Electron user-data directory, conversation archives live in its `archives` folder, and saved model
+profiles live in its `.env` file. The browser development workflow and its repository-local storage
+remain supported.
+
 ## Repository structure
 
 ```
@@ -46,6 +61,34 @@ Use the bundled script to launch backend and frontend together in the background
 
 Then open `http://127.0.0.1:5173/`. Health check: `curl http://127.0.0.1:8000/api/health` should return `{"ok": true}`.
 
+### Electron development
+
+Install the root and frontend dependencies, synchronize the Python backend, and start Electron:
+
+```bash
+npm install
+npm ci --prefix frontend
+cd backend && uv sync && cd ..
+npm run dev
+```
+
+`npm run dev` starts Vite and Electron together. Electron owns the backend lifecycle and injects its
+dynamically allocated API address into the renderer through a sandboxed preload bridge.
+
+### Desktop packages
+
+Build on the target operating system:
+
+```bash
+npm run dist:win      # release/literature-viewer-x86_64.exe
+npm run dist:linux    # release/literature-viewer-amd64.deb
+```
+
+Both commands build the frontend, package the Python backend with PyInstaller, and then run
+electron-builder. `npm run smoke:backend` exercises the packaged backend's health, model-profile,
+local-repository, PDF upload/text/range, and delete endpoints. Pushing a `v*` tag runs the same
+Windows and Ubuntu builds in GitHub Actions and creates the matching GitHub Release.
+
 ### Local model configuration
 
 You can put model profiles in the repository-root `.env` (`backend/.env` is also supported). The backend reads `.env` on startup, and the frontend syncs automatically when opened; if you already have other profiles, it won't force a switch.
@@ -76,7 +119,7 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 ## Security & positioning notes
 
 - This is a **tool for local use**, not intended for multi-user deployment.
-- The backend binds to `127.0.0.1:8000` by default and is not exposed to the LAN; CORS only allows `http://localhost:5173` and `http://127.0.0.1:5173`.
+- The backend binds to loopback only and is not exposed to the LAN; CORS allows the local Vite origins and Electron's packaged `file://` origin (`Origin: null`).
 - The LLM `api_key` can live in a local `.env`; the frontend syncs it to the browser's `localStorage["lv:settings"]` so the local page can make requests. The backend discards `cfg` immediately after `/api/models/test` and `/api/chat/*` calls finish, and logs only the `base_url` hostname + `model` name.
 
 ## Implemented
@@ -100,7 +143,8 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - **Conversation archive**: one-click "archive" sends the current thread to the LLM to generate a thorough Markdown review note, saved under `backend/archives/`
 - **Local code context**: attach local repositories and/or individual files as chat context through a merged "+" attach menu — collapsible directory tree with folder-level select, multiple coexisting sources (multi-slot), token estimate, and an on/off toggle (placeholder mode)
 - **Pop-out compare**: pop any assistant answer into a draggable, resizable floating card (reads the message live, auto-closes if the message is deleted) to compare answers side by side without scrolling back and forth
-- **Backend security**: default `127.0.0.1:8000`, CORS only allows `localhost:5173 / 127.0.0.1:5173`, `api_key` is never persisted / never logged (only the `base_url` hostname + `model` name are recorded)
+- **Backend security**: loopback-only binding, local Vite/Electron CORS origins, and `api_key` is never persisted / never logged (only the `base_url` hostname + `model` name are recorded)
+- **Electron desktop app**: bundled cross-platform backend, automatic lifecycle/health management, dynamic loopback port, writable per-user data directories, sandboxed preload bridge, and external-link isolation
 
 ## Feature timeline
 
@@ -127,6 +171,6 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - Screenshot questions (one-click "send region to chat"; manual image attachment already shipped)
 - Marker / Nougat two-column and formula enhancements
 - Thumbnail sidebar
-- Tauri desktop packaging
+- macOS packaging and code signing
 
 See the requirements, design, and task documents under `.kiro/specs/literature-viewer/` for details.

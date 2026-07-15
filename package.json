@@ -1,0 +1,82 @@
+{
+  "name": "literature-viewer",
+  "version": "0.0.1",
+  "description": "A local literature reader with AI-assisted chat, packaged as a desktop app.",
+  "author": {
+    "name": "showmeyourfeet",
+    "email": "showmeyourfeet@users.noreply.github.com"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "desktopName": "literature-viewer",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "concurrently --kill-others --success first \"npm:dev:renderer\" \"npm:dev:electron\"",
+    "dev:renderer": "npm --prefix frontend run dev",
+    "dev:electron": "wait-on http://127.0.0.1:5173 && electron .",
+    "build:frontend": "npm --prefix frontend run build",
+    "bundle:backend": "node scripts/build-backend.mjs",
+    "build": "npm run build:frontend && npm run bundle:backend",
+    "dist:win": "npm run build && electron-builder --win portable --x64",
+    "dist:linux": "npm run build && electron-builder --linux deb --x64",
+    "lint": "npm --prefix frontend run lint && node --check electron/main.cjs && node --check electron/preload.cjs && node --check scripts/build-backend.mjs && node --check scripts/smoke-backend.mjs",
+    "check:backend": "uv run --project backend python -m compileall -q backend/app backend/desktop_entry.py",
+    "smoke:backend": "node scripts/smoke-backend.mjs",
+    "test": "npm run lint && npm run check:backend"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.3",
+    "electron": "^43.1.1",
+    "electron-builder": "^26.15.3",
+    "wait-on": "^9.0.10"
+  },
+  "build": {
+    "appId": "com.showmeyourfeet.literatureviewer",
+    "productName": "Literature Viewer",
+    "asar": true,
+    "npmRebuild": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*",
+      "frontend/dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "release-resources/backend",
+        "to": "backend",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "executableName": "literature-viewer",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "literature-viewer-x86_64.${ext}"
+    },
+    "linux": {
+      "executableName": "literature-viewer",
+      "category": "Office",
+      "syncDesktopName": true,
+      "target": [
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "literature-viewer-amd64.${ext}"
+    }
+  }
+}

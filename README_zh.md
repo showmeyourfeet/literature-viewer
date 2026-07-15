@@ -1,5 +1,35 @@
 # Literature Viewer
 
+## Electron 桌面版
+
+Literature Viewer 现在可作为自包含 Electron 应用发布。桌面程序会启动内置的 FastAPI
+后端、等待健康检查通过，再打开原有 React 界面；最终用户无需另装 Python、Node.js 或
+`uv`，现有 PDF 阅读、Markdown/MinerU、划词操作、流式聊天、多模型、会话归档、本地仓库
+上下文和悬浮对照等功能均继续使用原有前后端实现。
+
+- Windows x86_64：下载并运行 `literature-viewer-x86_64.exe`（便携版）。
+- Debian/Ubuntu amd64：下载后执行 `sudo apt install ./literature-viewer-amd64.deb`。
+
+桌面数据写入 Electron 用户数据目录，不写入只读安装目录。PDF 与解析缓存位于
+`storage`，对话归档位于 `archives`，模型配置写入该目录的 `.env`。浏览器开发模式及其
+仓库内数据目录仍保持兼容。
+
+桌面开发与构建命令：
+
+```bash
+npm install
+npm ci --prefix frontend
+cd backend && uv sync && cd ..
+npm run dev
+
+npm run dist:win      # release/literature-viewer-x86_64.exe
+npm run dist:linux    # release/literature-viewer-amd64.deb
+```
+
+两个发布命令都会先构建前端、用 PyInstaller 封装平台原生后端，再由 electron-builder
+生成安装包。推送 `v*` 标签会在 GitHub Actions 中构建 Windows 与 Ubuntu 产物并创建
+对应 Release。
+
 [English](./README.md) · **简体中文**
 
 可换布局、可换模型的本地论文阅读 + AI 对话工具。
@@ -76,7 +106,7 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 ## 安全与定位说明
 
 - 这是一个**本机使用的工具**，不面向多用户部署。
-- 后端默认绑定 `127.0.0.1:8000`，不暴露到局域网；CORS 仅放行 `http://localhost:5173` 与 `http://127.0.0.1:5173`。
+- 后端仅绑定回环地址，不暴露到局域网；CORS 放行本地 Vite 来源及 Electron 打包后的 `file://` 来源（`Origin: null`）。
 - LLM 的 `api_key` 可放在本地 `.env`，前端会同步到浏览器 `localStorage["lv:settings"]` 供本机页面发起请求；后端在 `/api/models/test` 与 `/api/chat/*` 调用结束后立即丢弃 `cfg`，日志只记录 `base_url` 主机名 + `model` 名。
 
 ## 已实现
@@ -100,7 +130,7 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - **对话归档**：一键「归档」把当前 thread 发给 LLM，生成一份详尽的 Markdown 复盘笔记，落盘到 `backend/archives/`
 - **本地代码上下文**：通过合并后的「+」附加菜单，把本地仓库和/或散落文件作为对话上下文——目录树可折叠、支持整目录勾选，多个来源可并存（多 slot），带 token 估算与开关（占位模式）
 - **悬浮对照窗**：把任意 assistant 回答弹出为可拖拽、可缩放的悬浮卡片（实时读取消息，消息被删自动关闭），免去来回滚动即可并排对照多个回答
-- **后端安全**：默认 `127.0.0.1:8000`、CORS 仅放行 `localhost:5173 / 127.0.0.1:5173`、`api_key` 不落盘 / 不进日志（仅记录 `base_url` 主机名 + `model` 名）
+- **后端安全**：仅绑定回环地址、CORS 只放行本地 Vite/Electron 来源、`api_key` 不落盘 / 不进日志（仅记录 `base_url` 主机名 + `model` 名）
 
 ## 功能时间线
 
@@ -127,6 +157,6 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - 截图询问（一键「框选发送到对话」；手动附加图片已实现）
 - Marker / Nougat 双栏与公式增强
 - 缩略图侧栏
-- Tauri 桌面打包
+- macOS 打包与代码签名
 
 详见 `.kiro/specs/literature-viewer/` 下的需求、设计与任务文档。

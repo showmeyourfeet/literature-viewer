@@ -1,0 +1,88 @@
+name: Build and release desktop app
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows x86_64
+            command: npm run dist:win
+            asset: release/literature-viewer-x86_64.exe
+          - os: ubuntu-latest
+            label: Linux amd64
+            command: npm run dist:linux
+            asset: release/literature-viewer-amd64.deb
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v8
+        with:
+          python-version: '3.11'
+          enable-cache: true
+
+      - name: Install JavaScript dependencies
+        run: |
+          npm ci
+          npm ci --prefix frontend
+
+      - name: Build desktop package
+        run: ${{ matrix.command }}
+
+      - name: Smoke-test packaged backend
+        run: npm run smoke:backend
+
+      - name: Upload desktop package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}-desktop-package
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download desktop packages
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create release and upload packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME"
+          --repo "$GITHUB_REPOSITORY"
+          --verify-tag
+          --title "Literature Viewer $GITHUB_REF_NAME"
+          --generate-notes
+          --latest
+          release-assets/literature-viewer-x86_64.exe
+          release-assets/literature-viewer-amd64.deb
