@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  // Relative assets work both on the Vite dev server and from Electron's packaged file URL.
+  base: './',
   plugins: [react()],
   resolve: {
     alias: {

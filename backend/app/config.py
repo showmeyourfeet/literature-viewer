@@ -15,12 +15,14 @@ from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = BACKEND_DIR.parent
-ENV_FILE = ROOT_DIR / ".env"
+ENV_FILE = Path(os.environ.get("LV_ENV_FILE", ROOT_DIR / ".env")).expanduser().resolve()
 
 
 def _load_local_env() -> None:
     """加载本地 .env：真实环境变量优先，.env 只补缺省值。"""
-    env_files = (ROOT_DIR / ".env", BACKEND_DIR / ".env")
+    # Electron points LV_ENV_FILE at its writable user-data directory. Keep the historical
+    # repository paths as fallbacks so the browser development workflow remains unchanged.
+    env_files = tuple(dict.fromkeys((ENV_FILE, ROOT_DIR / ".env", BACKEND_DIR / ".env")))
 
     try:
         from dotenv import load_dotenv
@@ -496,6 +498,8 @@ ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
 CORS_ALLOWED_ORIGINS: list[str] = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+    # A packaged Electron renderer is loaded from file:// and therefore sends Origin: null.
+    "null",
 ]
 
 #: 单文件上传体积上限（MB）。

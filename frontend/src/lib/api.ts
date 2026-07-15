@@ -8,6 +8,7 @@
 import type { DocumentMeta, LlmProfile, RepoTree } from '@/types';
 
 export const API_BASE =
+  window.literatureViewer?.apiBaseUrl ??
   ((import.meta as unknown as { env?: { VITE_API_BASE?: string } }).env?.VITE_API_BASE) ??
   'http://127.0.0.1:8000/api';
 
