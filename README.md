@@ -6,6 +6,36 @@ A local paper-reading + AI-chat tool with switchable layouts and switchable mode
 
 > Status: **MVP ready**. The FastAPI backend and React + Vite frontend are fully wired together: upload / browse / text-selection / chat / multi-model switching all run against real APIs. The frontend passes `npm run lint` (i.e. `tsc --noEmit`) with zero errors, and the backend passes `python -m compileall app`.
 
+## Desktop app
+
+[v0.0.1](https://github.com/showmeyourfeet/literature-viewer/releases/tag/v0.0.1) is the first
+self-contained Electron release. It starts the bundled FastAPI backend on an available loopback
+port, waits for the health check, and then opens the existing React interface. End users do not need
+to install Python, Node.js, or `uv`.
+
+| Package | Download | Run / install |
+| --- | --- | --- |
+| Windows x86_64 portable app | [`literature-viewer-x86_64.exe`](https://github.com/showmeyourfeet/literature-viewer/releases/download/v0.0.1/literature-viewer-x86_64.exe) | Run the downloaded executable. |
+| Debian/Ubuntu amd64 package | [`literature-viewer-amd64.deb`](https://github.com/showmeyourfeet/literature-viewer/releases/download/v0.0.1/literature-viewer-amd64.deb) | `sudo apt install ./literature-viewer-amd64.deb` |
+| Tagged source | [Source code.zip](https://github.com/showmeyourfeet/literature-viewer/archive/refs/tags/v0.0.1.zip) · [Source code.tar.gz](https://github.com/showmeyourfeet/literature-viewer/archive/refs/tags/v0.0.1.tar.gz) | Follow the development and packaging instructions below. |
+
+SHA-256 checksums for the packaged applications:
+
+```text
+7A628539206EE41F5490C5C370E439951A5AF701F20EC4D7C743162C44034836  literature-viewer-x86_64.exe
+BD490FBB626761EAA7089521811EC2DC82B5C376F86631470228944239738B1B  literature-viewer-amd64.deb
+```
+
+The Windows executable is not code-signed. Windows SmartScreen may therefore show a warning on the
+first launch; review the publisher information before choosing **More info → Run anyway**.
+
+Desktop data is kept outside the installation directory. PDFs and parse caches live under the
+Electron user-data directory, conversation archives live in its `archives` folder, and saved model
+profiles live in its `.env` file. The browser development workflow and its repository-local storage
+remain supported.
+
+To run or package the desktop app from source, see [Electron desktop app](#electron-desktop-app) below.
+
 ## Repository structure
 
 ```
@@ -83,6 +113,8 @@ The desktop backend only listens on `127.0.0.1`, preferring port `43127` and aut
 
 The production static server explicitly registers executable MIME types for `.mjs` and `.wasm`, allowing the PDF.js module worker to load correctly in packaged Windows builds.
 
+After `npm run build:backend`, `npm run smoke:backend` exercises the frozen backend's health, model-profile, local-repository, PDF upload/text/range, and delete endpoints. Pushing a `v*` tag runs the Windows and Linux builds plus this smoke test in GitHub Actions and creates the matching GitHub Release.
+
 ### Local model configuration
 
 You can put model profiles in the repository-root `.env` (`backend/.env` is also supported). The backend reads `.env` on startup, and the frontend syncs automatically when opened; if you already have other profiles, it won't force a switch.
@@ -113,7 +145,7 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 ## Security & positioning notes
 
 - This is a **tool for local use**, not intended for multi-user deployment.
-- The backend binds to `127.0.0.1:8000` by default and is not exposed to the LAN; CORS only allows `http://localhost:5173` and `http://127.0.0.1:5173`.
+- The backend binds to loopback only and is not exposed to the LAN (browser mode `127.0.0.1:8000`, desktop app `127.0.0.1:43127` or the next free port); CORS only allows `http://localhost:5173` and `http://127.0.0.1:5173`. The packaged desktop app serves the UI from the same origin as the API, so it needs no extra CORS origin.
 - The LLM `api_key` can live in a local `.env`; the frontend syncs it to the browser's `localStorage["lv:settings"]` so the local page can make requests. The backend discards `cfg` immediately after `/api/models/test` and `/api/chat/*` calls finish, and logs only the `base_url` hostname + `model` name.
 
 ## Implemented
@@ -137,7 +169,8 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - **Conversation archive**: one-click "archive" sends the current thread to the LLM to generate a thorough Markdown review note; browser/source mode saves it under `backend/archives/`, while the desktop app uses the system user-data directory
 - **Local code context**: attach local repositories and/or individual files as chat context through a merged "+" attach menu — collapsible directory tree with folder-level select, multiple coexisting sources (multi-slot), token estimate, and an on/off toggle (placeholder mode)
 - **Pop-out compare**: pop any assistant answer into a draggable, resizable floating card (reads the message live, auto-closes if the message is deleted) to compare answers side by side without scrolling back and forth
-- **Backend security**: default `127.0.0.1:8000`, CORS only allows `localhost:5173 / 127.0.0.1:5173`, `api_key` is never persisted / never logged (only the `base_url` hostname + `model` name are recorded)
+- **Backend security**: loopback-only binding, CORS only allows `localhost:5173 / 127.0.0.1:5173`, and `api_key` is never persisted / never logged (only the `base_url` hostname + `model` name are recorded)
+- **Electron desktop app**: bundled cross-platform backend, automatic lifecycle/health management, loopback port `43127` with automatic fallback, writable per-user data directories, native file/folder pickers, sandboxed preload bridge, and external-link isolation
 
 ## Feature timeline
 
@@ -164,5 +197,6 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - Screenshot questions (one-click "send region to chat"; manual image attachment already shipped)
 - Marker / Nougat two-column and formula enhancements
 - Thumbnail sidebar
+- macOS packaging and code signing
 
 See the requirements, design, and task documents under `.kiro/specs/literature-viewer/` for details.

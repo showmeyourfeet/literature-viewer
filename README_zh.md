@@ -6,6 +6,35 @@
 
 > 当前状态：**MVP 可用**。FastAPI 后端与 React + Vite 前端已全量接通：上传 / 浏览 / 划词 / 对话 / 多模型切换均走真实 API；前端 `npm run lint`（即 `tsc --noEmit`）零错误，后端 `python -m compileall app` 通过。
 
+## Electron 桌面版
+
+[v0.0.1](https://github.com/showmeyourfeet/literature-viewer/releases/tag/v0.0.1) 是首个自包含
+Electron 版本。桌面程序会启动内置的 FastAPI 后端、等待健康检查通过，再打开原有 React
+界面；最终用户无需另装 Python、Node.js 或 `uv`。PDF 阅读、Markdown/MinerU、划词操作、
+流式聊天、多模型、会话归档、本地仓库上下文和悬浮对照等功能均继续使用原有前后端实现。
+
+| 产物 | 下载 | 运行 / 安装 |
+| --- | --- | --- |
+| Windows x86_64 便携版 | [`literature-viewer-x86_64.exe`](https://github.com/showmeyourfeet/literature-viewer/releases/download/v0.0.1/literature-viewer-x86_64.exe) | 直接运行下载的可执行文件。 |
+| Debian/Ubuntu amd64 安装包 | [`literature-viewer-amd64.deb`](https://github.com/showmeyourfeet/literature-viewer/releases/download/v0.0.1/literature-viewer-amd64.deb) | `sudo apt install ./literature-viewer-amd64.deb` |
+| 标签源码 | [Source code.zip](https://github.com/showmeyourfeet/literature-viewer/archive/refs/tags/v0.0.1.zip) · [Source code.tar.gz](https://github.com/showmeyourfeet/literature-viewer/archive/refs/tags/v0.0.1.tar.gz) | 按下方开发与打包说明自行构建。 |
+
+已打包应用的 SHA-256 校验值：
+
+```text
+7A628539206EE41F5490C5C370E439951A5AF701F20EC4D7C743162C44034836  literature-viewer-x86_64.exe
+BD490FBB626761EAA7089521811EC2DC82B5C376F86631470228944239738B1B  literature-viewer-amd64.deb
+```
+
+Windows 可执行文件尚未进行代码签名，因此首次启动时 SmartScreen 可能弹出警告；请核对
+发布来源后，选择“更多信息 → 仍要运行”。
+
+桌面数据写入 Electron 用户数据目录，不写入只读安装目录。PDF 与解析缓存位于
+`storage`，对话归档位于 `archives`，模型配置写入该目录的 `.env`。浏览器开发模式及其
+仓库内数据目录仍保持兼容。
+
+从源码运行或打包桌面版，见下文 [Electron 桌面版（源码构建）](#electron-桌面版源码构建)。
+
 ## 仓库结构
 
 ```
@@ -47,7 +76,7 @@ cd ../frontend && npm install  # 安装前端依赖
 
 然后打开 `http://127.0.0.1:5173/`。健康检查：`curl http://127.0.0.1:8000/api/health` 应返回 `{"ok": true}`。
 
-## Electron 桌面版
+## Electron 桌面版（源码构建）
 
 Electron 桌面版保留原有 React 前端和 FastAPI 后端。开发时 Electron 自动启动一个独立后端；打包时 PyInstaller 会把后端及 Python 运行时冻结为可执行文件，因此最终用户无需另装 Python、Node.js 或 `uv`。
 
@@ -83,6 +112,8 @@ Chromium 不支持从 `\\wsl.localhost\...` 网络路径可靠启动子进程，
 
 生产静态服务器会显式把 `.mjs` / `.wasm` 注册为浏览器可执行 MIME，确保 PDF.js module worker 在 Windows 安装版中正常加载。
 
+执行 `npm run build:backend` 后，可用 `npm run smoke:backend` 检查冻结后端的健康检查、模型 profile、本地仓库、PDF 上传/文本/Range 与删除接口。推送 `v*` 标签会在 GitHub Actions 中构建 Windows 与 Linux 产物、运行该冒烟测试，并创建对应 Release。
+
 ### 本地模型配置
 
 可以把模型 profile 写在仓库根目录 `.env`（也兼容 `backend/.env`）。后端启动时会读取 `.env`，前端打开时自动同步；如果你已有其它 profile，不会强制切换。
@@ -113,7 +144,7 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 ## 安全与定位说明
 
 - 这是一个**本机使用的工具**，不面向多用户部署。
-- 后端默认绑定 `127.0.0.1:8000`，不暴露到局域网；CORS 仅放行 `http://localhost:5173` 与 `http://127.0.0.1:5173`。
+- 后端仅绑定回环地址，不暴露到局域网（浏览器模式 `127.0.0.1:8000`，桌面版 `127.0.0.1:43127` 或其后的空闲端口）；CORS 仅放行 `http://localhost:5173` 与 `http://127.0.0.1:5173`。桌面安装版的界面与 API 同源，无需额外 CORS 来源。
 - LLM 的 `api_key` 可放在本地 `.env`，前端会同步到浏览器 `localStorage["lv:settings"]` 供本机页面发起请求；后端在 `/api/models/test` 与 `/api/chat/*` 调用结束后立即丢弃 `cfg`，日志只记录 `base_url` 主机名 + `model` 名。
 
 ## 已实现
@@ -137,7 +168,7 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - **对话归档**：一键「归档」把当前 thread 发给 LLM，生成一份详尽的 Markdown 复盘笔记；浏览器源码模式落盘到 `backend/archives/`，桌面版落盘到系统用户数据目录
 - **本地代码上下文**：通过合并后的「+」附加菜单，把本地仓库和/或散落文件作为对话上下文——目录树可折叠、支持整目录勾选，多个来源可并存（多 slot），带 token 估算与开关（占位模式）
 - **悬浮对照窗**：把任意 assistant 回答弹出为可拖拽、可缩放的悬浮卡片（实时读取消息，消息被删自动关闭），免去来回滚动即可并排对照多个回答
-- **后端安全**：默认 `127.0.0.1:8000`、CORS 仅放行 `localhost:5173 / 127.0.0.1:5173`、`api_key` 不落盘 / 不进日志（仅记录 `base_url` 主机名 + `model` 名）
+- **后端安全**：仅绑定回环地址、CORS 仅放行 `localhost:5173 / 127.0.0.1:5173`、`api_key` 不落盘 / 不进日志（仅记录 `base_url` 主机名 + `model` 名）
 
 ## 功能时间线
 
@@ -164,5 +195,6 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - 截图询问（一键「框选发送到对话」；手动附加图片已实现）
 - Marker / Nougat 双栏与公式增强
 - 缩略图侧栏
+- macOS 打包与代码签名
 
 详见 `.kiro/specs/literature-viewer/` 下的需求、设计与任务文档。
