@@ -11,6 +11,7 @@ A local paper-reading + AI-chat tool with switchable layouts and switchable mode
 ```
 backend/      FastAPI app (Python 3.10+)
 frontend/     React + Vite + Tailwind frontend
+electron/     Electron main process, preload, and PyInstaller configuration
 scripts/      One-shot start / stop scripts (dev.sh / stop-dev.sh)
 .kiro/specs/  Requirements / design / task documents
 references/   Early blueprint and reference implementation
@@ -45,6 +46,42 @@ Use the bundled script to launch backend and frontend together in the background
 ```
 
 Then open `http://127.0.0.1:5173/`. Health check: `curl http://127.0.0.1:8000/api/health` should return `{"ok": true}`.
+
+## Electron desktop app
+
+The desktop app keeps the existing React frontend and FastAPI backend. Electron starts an isolated backend in development; for releases, PyInstaller freezes the backend and its Python runtime into an executable, so end users do not need Python, Node.js, or `uv`.
+
+Install and start desktop development from the repository root:
+
+```bash
+npm install
+npm --prefix frontend install
+npm run electron:dev
+```
+
+Build a complete package for the current operating system:
+
+```bash
+npm run electron:dist       # default package for the current platform
+npm run electron:dist:win   # Windows NSIS installer
+npm run electron:dist:linux # Linux AppImage
+```
+
+Artifacts are written to `release/`. `electron:pack` creates an unpacked application for quick validation. PyInstaller cannot freeze the Python backend across operating systems, so build the Windows installer on Windows and the Linux AppImage on Linux.
+
+When invoking Windows tooling directly in a repository under `\\wsl.localhost\...`, map the UNC path to a temporary drive first because `cmd.exe` cannot use a UNC working directory:
+
+```bat
+pushd \\wsl.localhost\Ubuntu-24.04\home\beta\projs\sws\literature-viewer
+npm run electron:dist:win
+popd
+```
+
+Chromium cannot reliably launch child processes from a `\\wsl.localhost\...` network path. Do not run the application directly from `release/win-unpacked/` there; use the NSIS installer or copy the unpacked directory to a local Windows drive first.
+
+The desktop backend only listens on `127.0.0.1`, preferring port `43127` and automatically trying subsequent ports on conflict. PDFs, parse caches, archives, the model `.env`, and backend logs live in Electron's system user-data directory; open it from “File → Open application data directory”. Browser/source development continues to use `backend/storage`, `backend/archives`, and the repository-root `.env`.
+
+The production static server explicitly registers executable MIME types for `.mjs` and `.wasm`, allowing the PDF.js module worker to load correctly in packaged Windows builds.
 
 ### Local model configuration
 
@@ -97,7 +134,7 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - **Regenerate / edit & resend**: regenerate any assistant reply, or edit a past user message and resend; a context-usage meter estimates prompt tokens against the model window
 - **Inline formula source**: click a rendered formula to expand its LaTeX source in place
 - **Image retention turns**: choose how many turns images stay in context before being replaced by a text placeholder (saves tokens)
-- **Conversation archive**: one-click "archive" sends the current thread to the LLM to generate a thorough Markdown review note, saved under `backend/archives/`
+- **Conversation archive**: one-click "archive" sends the current thread to the LLM to generate a thorough Markdown review note; browser/source mode saves it under `backend/archives/`, while the desktop app uses the system user-data directory
 - **Local code context**: attach local repositories and/or individual files as chat context through a merged "+" attach menu — collapsible directory tree with folder-level select, multiple coexisting sources (multi-slot), token estimate, and an on/off toggle (placeholder mode)
 - **Pop-out compare**: pop any assistant answer into a draggable, resizable floating card (reads the message live, auto-closes if the message is deleted) to compare answers side by side without scrolling back and forth
 - **Backend security**: default `127.0.0.1:8000`, CORS only allows `localhost:5173 / 127.0.0.1:5173`, `api_key` is never persisted / never logged (only the `base_url` hostname + `model` name are recorded)
@@ -127,6 +164,5 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - Screenshot questions (one-click "send region to chat"; manual image attachment already shipped)
 - Marker / Nougat two-column and formula enhancements
 - Thumbnail sidebar
-- Tauri desktop packaging
 
 See the requirements, design, and task documents under `.kiro/specs/literature-viewer/` for details.

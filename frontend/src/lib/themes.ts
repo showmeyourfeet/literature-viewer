@@ -60,6 +60,11 @@ export const THEMES: ThemeMeta[] = [
   },
 ];
 
+/** 当前主题是否暗色。给需要挑配色的第三方渲染器用（代码高亮 / mermaid）。 */
+export function isDarkTheme(id: ThemeId): boolean {
+  return (THEMES.find((t) => t.id === id) ?? THEMES[0]).mode === 'dark';
+}
+
 const THEME_CLASS_RE = /\btheme-\S+/g;
 
 export function applyTheme(id: ThemeId) {

@@ -7,9 +7,12 @@
 
 import type { DocumentMeta, LlmProfile, RepoTree } from '@/types';
 
-export const API_BASE =
-  ((import.meta as unknown as { env?: { VITE_API_BASE?: string } }).env?.VITE_API_BASE) ??
-  'http://127.0.0.1:8000/api';
+const electronApiBase = window.literatureViewer?.apiBase;
+const configuredApiBase = (import.meta as unknown as { env?: { VITE_API_BASE?: string } }).env
+  ?.VITE_API_BASE;
+
+export const API_BASE = (electronApiBase || configuredApiBase || 'http://127.0.0.1:8000/api')
+  .replace(/\/+$/, '');
 
 /** 后端非流式接口失败时统一抛出的错误。 */
 export class ApiError extends Error {

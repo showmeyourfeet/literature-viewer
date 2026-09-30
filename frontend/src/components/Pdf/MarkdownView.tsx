@@ -28,7 +28,10 @@ import { Highlight, themes as prismThemes } from 'prism-react-renderer';
 import { Check, Copy, ImageOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDocumentStore } from '@/stores/useDocumentStore';
+import { useSettingsStore } from '@/stores/useSettingsStore';
+import { isDarkTheme } from '@/lib/themes';
 import { getMarkdown, getMarkdownImageUrl, getMarkdownImagePath, ApiError } from '@/lib/api';
+import { readFencedCode } from '@/lib/mdFencedCode';
 import { rehypeMathSource } from '@/lib/rehypeMathSource';
 import { MathBlock } from './MathBlock';
 import { MermaidBlock } from './MermaidBlock';
@@ -102,22 +105,16 @@ export function MarkdownView() {
           rehypeMathSource,
         ]}
         components={{
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          code({ inline, className, children, ...rest }: any) {
-            if (inline) {
-              return (
-                <code className={className} {...rest}>
-                  {children}
-                </code>
-              );
-            }
-            const code = String(children).replace(/\n$/, '');
-            const langMatch = /language-([\w-]+)/.exec(className ?? '');
-            const lang = langMatch?.[1];
-            if (lang === 'mermaid') {
-              return <MermaidBlock code={code} />;
-            }
-            return <CodeBlock code={code} lang={lang} />;
+          // 块级代码在 pre 这层接管：react-markdown v9 起不再给 code 传 inline，
+          // 只按 code 判断会把行内代码也渲染成整块面板，而且面板还会被套进
+          // react-markdown 默认的 <pre> 里（双层边框）。
+          // 行内代码保持默认渲染，样式（paper 底 + 内描边 chip）走 index.css。
+          pre({ children }) {
+            const info = readFencedCode(children);
+            // rehype-raw 透传进来的原生 <pre> 走这里，原样渲染
+            if (!info) return <pre>{children}</pre>;
+            if (info.lang === 'mermaid') return <MermaidBlock code={info.code} />;
+            return <CodeBlock code={info.code} lang={info.lang} />;
           },
           // 公式（行内 .katex / 块级 .katex-display）：``rehypeMathSource`` 已把原始
           // LaTeX 贴到节点的 ``data-math-source`` 上。命中则包一层 ``MathBlock``
@@ -274,18 +271,13 @@ function SafeImg({
 
 function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   const [copied, setCopied] = useState(false);
+  const dark = useSettingsStore((s) => isDarkTheme(s.themeId));
   return (
-    <div
-      className="group relative my-3 overflow-hidden rounded-lg"
-      style={{
-        background: 'rgb(var(--ink-900))',
-        border: '1px solid rgb(var(--ink-800) / 0.6)',
-      }}
-    >
+    <div className="lv-inset group relative my-3 overflow-hidden rounded-lg">
       <div
-        className="flex items-center justify-between border-b px-3 py-1.5 text-[11px] uppercase tracking-wider"
+        className="flex h-5 items-center justify-between border-b px-2.5 text-[8px] leading-none uppercase tracking-[0.12em]"
         style={{
-          borderColor: 'rgb(var(--ink-800) / 0.6)',
+          borderColor: 'rgb(var(--ink-200) / 0.7)',
           color: 'rgb(var(--ink-400))',
         }}
       >
@@ -297,24 +289,31 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
             setCopied(true);
             setTimeout(() => setCopied(false), 1200);
           }}
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 opacity-0 transition hover:bg-ink-700/50 group-hover:opacity-100"
-          style={{ color: 'rgb(var(--ink-200))' }}
+          className="flex h-4 items-center gap-0.5 rounded-sm px-1.5 opacity-0 transition hover:bg-ink-100 group-hover:opacity-100"
+          style={{ color: 'rgb(var(--ink-500))' }}
         >
-          {copied ? <Check size={12} /> : <Copy size={12} />}
+          {copied ? <Check size={9} /> : <Copy size={9} />}
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      <Highlight code={code} language={lang ?? 'text'} theme={prismThemes.vsDark}>
+      <Highlight
+        code={code}
+        language={lang ?? 'text'}
+        theme={dark ? prismThemes.vsDark : prismThemes.github}
+      >
         {({ className, style, tokens, getLineProps, getTokenProps }) => (
           <pre
             className={`${className} font-mono`}
             style={{
               ...style,
+              // 背景交给外层的 .lv-inset，别让高亮主题自带的底色盖上来
+              background: 'transparent',
               margin: 0,
               padding: '0.75rem',
               fontSize: 13,
               lineHeight: '1.5rem',
               overflowX: 'auto',
+              boxShadow: 'none',
             }}
           >
             {tokens.map((line, i) => {

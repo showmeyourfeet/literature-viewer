@@ -13,6 +13,9 @@ venv/
 node_modules/
 frontend/dist/
 frontend/.vite/
+backend-dist/
+release/
+.electron-build/
 *.log
 .npm/
 

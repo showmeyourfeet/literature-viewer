@@ -11,6 +11,7 @@
 ```
 backend/      FastAPI 应用（Python 3.10+）
 frontend/     React + Vite + Tailwind 前端
+electron/     Electron 主进程、preload 与 PyInstaller 配置
 scripts/      一键启动 / 停止脚本（dev.sh / stop-dev.sh）
 .kiro/specs/  需求 / 设计 / 任务文档
 references/   早期蓝图与参考实现
@@ -45,6 +46,42 @@ cd ../frontend && npm install  # 安装前端依赖
 ```
 
 然后打开 `http://127.0.0.1:5173/`。健康检查：`curl http://127.0.0.1:8000/api/health` 应返回 `{"ok": true}`。
+
+## Electron 桌面版
+
+Electron 桌面版保留原有 React 前端和 FastAPI 后端。开发时 Electron 自动启动一个独立后端；打包时 PyInstaller 会把后端及 Python 运行时冻结为可执行文件，因此最终用户无需另装 Python、Node.js 或 `uv`。
+
+在仓库根目录安装并启动桌面开发版：
+
+```bash
+npm install
+npm --prefix frontend install
+npm run electron:dev
+```
+
+构建当前操作系统的完整安装包：
+
+```bash
+npm run electron:dist       # 当前平台默认安装包
+npm run electron:dist:win   # Windows NSIS 安装器
+npm run electron:dist:linux # Linux AppImage
+```
+
+构建产物位于 `release/`。`electron:pack` 只生成未安装目录，适合快速验收。PyInstaller 不能跨系统冻结 Python 后端，因此 Windows 安装包应在 Windows 构建，Linux AppImage 应在 Linux 构建。
+
+若从 Windows 直接操作 `\\wsl.localhost\...` 下的仓库，`cmd.exe` 不支持 UNC 当前目录，请先映射临时盘符再运行 npm：
+
+```bat
+pushd \\wsl.localhost\Ubuntu-24.04\home\beta\projs\sws\literature-viewer
+npm run electron:dist:win
+popd
+```
+
+Chromium 不支持从 `\\wsl.localhost\...` 网络路径可靠启动子进程，因此不要直接运行该路径下 `release/win-unpacked/` 里的程序；请运行 NSIS 安装器，或先把未安装目录复制到 Windows 本地磁盘。
+
+桌面版只监听 `127.0.0.1`，优先使用端口 `43127`，冲突时自动尝试后续端口。PDF、解析缓存、归档、模型 `.env` 和后端日志写入 Electron 的系统用户数据目录；可从应用菜单“文件 → 打开应用数据目录”访问。源码浏览器模式仍沿用仓库里的 `backend/storage`、`backend/archives` 和根目录 `.env`。
+
+生产静态服务器会显式把 `.mjs` / `.wasm` 注册为浏览器可执行 MIME，确保 PDF.js module worker 在 Windows 安装版中正常加载。
 
 ### 本地模型配置
 
@@ -97,7 +134,7 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - **重新生成 / 编辑重发**：可重生成任意 assistant 回复，或修改某条历史 user 消息后重发；上下文用量条按模型窗口估算 prompt token
 - **公式源码内联**：点击渲染后的公式即可就地展开其 LaTeX 源
 - **图片保留轮数**：可设置图片在上下文中保留几轮，超过后自动替换为文字占位（省 token）
-- **对话归档**：一键「归档」把当前 thread 发给 LLM，生成一份详尽的 Markdown 复盘笔记，落盘到 `backend/archives/`
+- **对话归档**：一键「归档」把当前 thread 发给 LLM，生成一份详尽的 Markdown 复盘笔记；浏览器源码模式落盘到 `backend/archives/`，桌面版落盘到系统用户数据目录
 - **本地代码上下文**：通过合并后的「+」附加菜单，把本地仓库和/或散落文件作为对话上下文——目录树可折叠、支持整目录勾选，多个来源可并存（多 slot），带 token 估算与开关（占位模式）
 - **悬浮对照窗**：把任意 assistant 回答弹出为可拖拽、可缩放的悬浮卡片（实时读取消息，消息被删自动关闭），免去来回滚动即可并排对照多个回答
 - **后端安全**：默认 `127.0.0.1:8000`、CORS 仅放行 `localhost:5173 / 127.0.0.1:5173`、`api_key` 不落盘 / 不进日志（仅记录 `base_url` 主机名 + `model` 名）
@@ -127,6 +164,5 @@ LV_LLM_ACTIVE_PROFILE_ID=env-deepseek
 - 截图询问（一键「框选发送到对话」；手动附加图片已实现）
 - Marker / Nougat 双栏与公式增强
 - 缩略图侧栏
-- Tauri 桌面打包
 
 详见 `.kiro/specs/literature-viewer/` 下的需求、设计与任务文档。

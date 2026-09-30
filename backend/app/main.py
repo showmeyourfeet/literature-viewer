@@ -14,9 +14,14 @@
 
 from __future__ import annotations
 
+import mimetypes
+import os
+from pathlib import Path
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from .config import CORS_ALLOWED_ORIGINS
 from .routers import archive as archive_router
@@ -54,6 +59,19 @@ app.include_router(mineru_router.router, prefix="/api")
 app.include_router(models_router.router, prefix="/api")
 app.include_router(repo_router.router, prefix="/api")
 app.include_router(archive_router.router, prefix="/api")
+
+# Electron 生产版把 Vite 产物放在 resources/renderer，并通过环境变量传入。
+# 挂载顺序必须在所有 /api 路由之后，避免静态站点吞掉 API 请求。
+_frontend_dir_raw = os.environ.get("LV_FRONTEND_DIR")
+if _frontend_dir_raw:
+    _frontend_dir = Path(_frontend_dir_raw).expanduser().resolve()
+    if (_frontend_dir / "index.html").is_file():
+        # Windows 的 mimetypes 注册表通常不知道 .mjs，Starlette 会退化为
+        # text/plain；Chromium 随后会以 MIME 不合法为由拒绝 PDF.js module
+        # worker。显式注册桌面前端可能加载的模块类型。
+        mimetypes.add_type("text/javascript", ".mjs")
+        mimetypes.add_type("application/wasm", ".wasm")
+        app.mount("/", StaticFiles(directory=str(_frontend_dir), html=True), name="frontend")
 
 
 @app.exception_handler(APIError)

@@ -1,0 +1,83 @@
+{
+  "name": "literature-viewer",
+  "version": "0.1.1",
+  "private": true,
+  "description": "A desktop literature reader powered by React, FastAPI and Electron.",
+  "main": "electron/main.cjs",
+  "author": "Literature Viewer contributors",
+  "license": "UNLICENSED",
+  "scripts": {
+    "electron:dev": "concurrently --kill-others-on-fail --names renderer,electron \"npm --prefix frontend run dev\" \"wait-on http-get://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron .\"",
+    "build:frontend": "npm --prefix frontend run build",
+    "build:backend": "node electron/build-backend.cjs",
+    "electron:pack": "npm run build:frontend && npm run build:backend && electron-builder --dir",
+    "electron:dist": "npm run build:frontend && npm run build:backend && electron-builder",
+    "electron:dist:win": "npm run build:frontend && npm run build:backend && electron-builder --win nsis",
+    "electron:dist:linux": "npm run build:frontend && npm run build:backend && electron-builder --linux AppImage",
+    "lint": "npm --prefix frontend run lint"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.5",
+    "cross-env": "^10.1.0",
+    "electron": "43.1.1",
+    "electron-builder": "^26.15.3",
+    "wait-on": "^9.1.0"
+  },
+  "build": {
+    "appId": "com.literatureviewer.desktop",
+    "productName": "Literature Viewer",
+    "asar": true,
+    "electronDist": "node_modules/electron/dist",
+    "files": [
+      "electron/main.cjs",
+      "electron/preload.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "frontend/dist",
+        "to": "renderer"
+      },
+      {
+        "from": "backend-dist",
+        "to": "backend"
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Education"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.education"
+    }
+  },
+  "allowScripts": {
+    "electron@43.1.1": true
+  }
+}

@@ -15,12 +15,24 @@ from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = BACKEND_DIR.parent
-ENV_FILE = ROOT_DIR / ".env"
+
+
+def _resolve_env_file() -> Path:
+    """解析可写配置文件；桌面版通过 ``LV_ENV_FILE`` 指向用户数据目录。"""
+    override = os.environ.get("LV_ENV_FILE")
+    if override:
+        return Path(override).expanduser().resolve()
+    return ROOT_DIR / ".env"
+
+
+ENV_FILE = _resolve_env_file()
 
 
 def _load_local_env() -> None:
     """加载本地 .env：真实环境变量优先，.env 只补缺省值。"""
-    env_files = (ROOT_DIR / ".env", BACKEND_DIR / ".env")
+    # ENV_FILE 在桌面版中位于 Electron userData；源码模式仍兼容仓库根目录
+    # 和 backend/.env。去重避免默认路径被重复读取。
+    env_files = tuple(dict.fromkeys((ENV_FILE, ROOT_DIR / ".env", BACKEND_DIR / ".env")))
 
     try:
         from dotenv import load_dotenv

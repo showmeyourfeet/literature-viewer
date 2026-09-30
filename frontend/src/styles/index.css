@@ -59,6 +59,23 @@ body {
   color: rgb(var(--ink-800));
 }
 
+/* ---- 嵌入式（凹陷）表面 ----
+   行内代码 / 代码块共用：背景直接取 --paper（与正文底色一致或略浅），
+   不再压深色块；"嵌进去"的观感全靠一圈内描边 + 顶部一点内阴影。
+   暗色主题下阴影要更实一点才看得出，因此单独覆盖。 */
+:root {
+  --lv-inset: inset 0 0 0 1px rgb(var(--ink-300) / 0.35), inset 0 1px 3px rgb(0 0 0 / 0.07);
+  --lv-inset-sm: inset 0 0 0 1px rgb(var(--ink-300) / 0.4), inset 0 1px 2px rgb(0 0 0 / 0.05);
+}
+html.dark {
+  --lv-inset: inset 0 0 0 1px rgb(var(--ink-300) / 0.5), inset 0 1px 4px rgb(0 0 0 / 0.35);
+  --lv-inset-sm: inset 0 0 0 1px rgb(var(--ink-300) / 0.5), inset 0 1px 2px rgb(0 0 0 / 0.25);
+}
+.lv-inset {
+  background: rgb(var(--paper));
+  box-shadow: var(--lv-inset);
+}
+
 /* ---- Motion primitives (shared, layout-neutral) ---- */
 @keyframes lv-fade-in-up {
   from {
@@ -120,13 +137,15 @@ body {
 }
 .markdown-body code:not(pre code) {
   @apply px-1.5 py-0.5 rounded font-mono text-[0.88em];
-  background: rgb(var(--ink-100));
+  background: rgb(var(--paper));
   color: rgb(var(--ink-900));
+  box-shadow: var(--lv-inset-sm);
 }
 .markdown-body pre {
   @apply my-3 rounded-lg p-3 overflow-x-auto text-[13px] leading-6;
-  background: rgb(var(--ink-900));
-  color: rgb(var(--paper));
+  background: rgb(var(--paper));
+  color: rgb(var(--ink-800));
+  box-shadow: var(--lv-inset);
 }
 .markdown-body pre code {
   @apply font-mono;
@@ -243,8 +262,15 @@ body {
 /* Code (inline + block)：与 chat 同源样式 */
 .paper-md code:not(pre code) {
   @apply px-1.5 py-0.5 rounded font-mono text-[0.88em];
-  background: rgb(var(--ink-100));
+  background: rgb(var(--paper));
   color: rgb(var(--ink-900));
+  box-shadow: var(--lv-inset-sm);
+}
+.paper-md pre {
+  @apply my-4 rounded-lg p-3 overflow-x-auto text-[13px] leading-6;
+  background: rgb(var(--paper));
+  color: rgb(var(--ink-800));
+  box-shadow: var(--lv-inset);
 }
 
 /* KaTeX 块级公式（``$$...$$``）允许横向滚动 */

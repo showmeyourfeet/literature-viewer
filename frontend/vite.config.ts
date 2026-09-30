@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  // 相对资源路径既能由 Vite dev server 提供，也能在 Electron 安装包中由
+  // FastAPI 从任意本机端口提供。
+  base: './',
   plugins: [react()],
   resolve: {
     alias: {
